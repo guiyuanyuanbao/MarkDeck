@@ -6,9 +6,11 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/sync_api.dart';
+import '../core/tags.dart';
+import '../core/urls.dart';
 import '../state/app_controller.dart';
 import '../store/database.dart';
-import 'edit_sheet.dart' show showEditSheet, showCreateFolder, tagsFromJson, tagsToJson;
+import 'edit_sheet.dart' show showEditSheet, showCreateFolder;
 import 'reorder_mode.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -1024,14 +1026,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
     }
   }
 
-  String _host(String? url) {
-    if (url == null || url.isEmpty) return '书签';
-    try {
-      return Uri.parse(url).host;
-    } on FormatException {
-      return '书签';
-    }
-  }
+  String _host(String? url) => urlHost(url) ?? '书签';
 
   void _toggle(String id) {
     setState(() {
@@ -1140,7 +1135,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
     // 合并语义而非整组替换，逐行并集去重保持一致
     for (final id in _selected) {
       final row = await (_db.select(_db.nodes)..where((r) => r.id.equals(id))).getSingle();
-      final merged = {...tagsFromJson(row.tags), ...tags}.toList();
+      final merged = mergeTags(tagsFromJson(row.tags), tags);
       await (_db.update(_db.nodes)..where((r) => r.id.equals(id)))
           .write(NodesCompanion(tags: Value(tagsToJson(merged))));
       await _app.driver.journalTouch(id, tags: merged);

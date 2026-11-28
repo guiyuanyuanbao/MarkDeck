@@ -1,21 +1,13 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/ids.dart';
+import '../core/tags.dart';
 import '../state/app_controller.dart';
 import '../store/database.dart';
 
-String tagsToJson(List<String> tags) => jsonEncode(tags);
-
-List<String> tagsFromJson(String j) => (jsonDecode(j) as List).cast<String>();
-
-/// Tag normalization parity with the server (store.normalizeTag): collapse
-/// inner whitespace, trim, lowercase. The server normalizes on every write,
-/// so un-normalized app tags would diverge from web counts/lists.
-String normalizeTag(String t) =>
-    t.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).join(' ').toLowerCase();
+export '../core/tags.dart' show tagsFromJson, tagsToJson, normalizeTag;
 
 /// Bottom-sheet editor for creating/editing a bookmark or folder. Writes
 /// the mirror immediately + journals the touch so the next reconcile
@@ -88,7 +80,7 @@ class _EditSheetState extends State<_EditSheet> {
     final controller = Provider.of<AppController>(context, listen: false);
     if (e == null) {
       // create: mint a client-side id — the server accepts client-chosen ids
-      final id = '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${title.hashCode.toRadixString(36)}';
+      final id = mintLocalId();
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       await widget.db.into(widget.db.nodes).insert(NodesCompanion.insert(
             id: id,
@@ -101,7 +93,7 @@ class _EditSheetState extends State<_EditSheet> {
             position: Value(await _nextPosition(widget.parentId)),
             createdAt: Value(now),
             updatedAt: Value(now),
-            tags: Value(jsonEncode(_tags)),
+            tags: Value(tagsToJson(_tags)),
           ));
       await controller.driver.journalTouch(
         id,
@@ -119,7 +111,7 @@ class _EditSheetState extends State<_EditSheet> {
           url: _isUrl ? Value(_url.text.trim()) : const Value.absent(),
           note: Value(_note.text.trim()),
           favorite: Value(_favorite),
-          tags: Value(jsonEncode(_tags)),
+          tags: Value(tagsToJson(_tags)),
         ),
       );
       // Clearing tags must go through the direct tags endpoint: the engine
@@ -244,9 +236,7 @@ class _TagsFieldState extends State<TagsField> {
         labelText: '标签（逗号分隔）',
         border: OutlineInputBorder(),
       ),
-      onChanged: (v) => widget.onChanged(
-        v.split(',').map(normalizeTag).where((s) => s.isNotEmpty).toSet().toList(),
-      ),
+      onChanged: (v) => widget.onChanged(parseTagInput(v)),
     );
   }
 }
@@ -275,7 +265,9 @@ Future<void> showCreateFolder(
   );
   if (name == null || name.isEmpty) return;
   final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-  final id = '${now.toRadixString(36)}-f${name.hashCode.toRadixString(36)}';
+  // 秒级时间戳+名称哈希会在同一秒的不同文件夹撞出相同 id（nodes PK 冲突
+  // 直接崩），改用微秒时钟+随机后缀的 mintLocalId
+  final id = mintLocalId();
   final parent = folderId == 'root' ? '' : folderId;
   final sibs = await (db.select(db.nodes)..where((r) => r.parentId.equals(parent))).get();
   var pos = 1.0;

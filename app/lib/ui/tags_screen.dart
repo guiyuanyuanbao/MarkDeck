@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../api/client.dart' show ApiException;
+import '../core/tags.dart' show tagsFromJson;
 import '../state/app_controller.dart';
 import '../store/database.dart';
-import 'edit_sheet.dart' show tagsFromJson;
 import 'theme.dart';
 
 /// Tag management: counts, rename (merge = rename onto an existing name),
