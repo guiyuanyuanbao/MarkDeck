@@ -89,7 +89,7 @@ class _BookmarkAvatarState extends State<BookmarkAvatar> {
 /// ('root' = bar bucket) or null when cancelled.
 Future<String?> pickFolder(
   BuildContext context,
-  dynamic db, {
+  AppDatabase db, {
   Set<String> excludeIds = const {},
 }) async {
   return showDialog<String>(
@@ -101,7 +101,7 @@ Future<String?> pickFolder(
 class _FolderPicker extends StatefulWidget {
   const _FolderPicker({required this.db, required this.excludeIds});
 
-  final dynamic db;
+  final AppDatabase db;
   final Set<String> excludeIds;
 
   @override
@@ -112,7 +112,7 @@ class _FolderPickerState extends State<_FolderPicker> {
   String _current = 'root';
 
   /// root..current 的层级链（用于对话框内的路径面包屑）
-  List<Node> _crumbChain(List rows) {
+  List<Node> _crumbChain(List<Node> rows) {
     final chain = <Node>[];
     var cur = rows.where((r) => r.id == _current).firstOrNull;
     while (cur != null) {
@@ -183,10 +183,10 @@ class _FolderPickerState extends State<_FolderPicker> {
       content: SizedBox(
         width: 320,
         height: 380,
-        child: StreamBuilder(
+        child: StreamBuilder<List<Node>>(
           stream: widget.db.watchAllLive(),
           builder: (context, snap) {
-            final rows = (snap.data as List?) ?? const [];
+            final rows = snap.data ?? const <Node>[];
             final serverParent = _current == 'root' ? '' : _current;
             final folders = rows
                 .where((r) => r.type == 'folder' && r.parentId == serverParent)
