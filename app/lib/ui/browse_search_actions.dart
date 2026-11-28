@@ -1,0 +1,290 @@
+// ignore_for_file: invalid_use_of_protected_member
+// setState 经扩展调用仍是本库 State 子类成员的合法使用（part of 同库），
+// @protected 注解无法识别 extension 场景，逐文件豁免。
+part of 'browse_screen.dart';
+
+// 分区扩展：private 成员在库内可见（part of 同库），
+// extension 让本文件的成员仍挂在 _BrowseScreenState 上。
+extension _BrowseActions on _BrowseScreenState {
+  // ---- helpers ----
+
+  // ---- global search (web doSearch parity) ----
+
+  void _onQueryChanged() {
+    setState(() {});
+    _searchDebounce?.cancel();
+    final q = _query.text.trim();
+    if (q.isEmpty) {
+      _searchResults = null;
+      _searchError = null;
+      _searching = false;
+      return;
+    }
+    _searching = true;
+    final seq = ++_searchSeq;
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () => _runSearch(q, seq));
+  }
+
+  Future<void> _runSearch(String q, int seq) async {
+    try {
+      final j = await _app.client
+          .get('/api/search', query: {'q': q, 'limit': '50'}) as Map<String, dynamic>;
+      if (!mounted || seq != _searchSeq) return;
+      setState(() {
+        // server nil-encodes empty sets — never assume a non-null array
+        _searchResults = (j['results'] as List? ?? [])
+            .map((r) => ServerBookmark.fromJson(r as Map<String, dynamic>))
+            .toList();
+        _searching = false;
+        _searchError = null;
+      });
+    } catch (e) {
+      if (!mounted || seq != _searchSeq) return;
+      setState(() {
+        _searchError = '$e';
+        _searching = false;
+      });
+    }
+  }
+
+  String _pathOf(String parentId, Map<String, Node> byId) {
+    final parts = <String>[];
+    var cur = parentId;
+    var depth = 0;
+    while (cur.isNotEmpty && depth < 32) {
+      final row = byId[cur];
+      if (row == null) break;
+      parts.insert(0, row.title);
+      cur = row.parentId;
+      depth++;
+    }
+    return parts.isEmpty ? '书签栏' : parts.join(' / ');
+  }
+
+  Widget _searchList(MdPalette p, List<Node> rows) {
+    if (_searching && _searchResults == null) {
+      return Center(child: CircularProgressIndicator(color: p.primary));
+    }
+    if (_searchError != null) {
+      return Center(
+        child: Text('搜索失败：$_searchError',
+            style: TextStyle(color: p.danger, fontSize: 13)),
+      );
+    }
+    final res = _searchResults ?? const <ServerBookmark>[];
+    if (res.isEmpty) {
+      return Center(child: Text('没有匹配的书签', style: TextStyle(color: p.text3)));
+    }
+    final byId = {for (final r in rows) r.id: r};
+    return ListView.separated(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      itemCount: res.length,
+      separatorBuilder: (_, _) => Divider(height: 1, color: p.border, indent: 56),
+      itemBuilder: (context, i) {
+        final r = res[i];
+        return InkWell(
+          onTap: () {
+            if (r.type == 'folder') {
+              setState(() {
+                _folderId = r.id;
+                _searchDebounce?.cancel();
+                _query.clear();
+                _searchResults = null;
+                _searchOpen = false;
+              });
+            } else {
+              _open(r.url);
+            }
+          },
+          child: Container(
+            color: p.surface,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 36,
+                  child: r.type == 'folder'
+                      ? Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: p.primarySoft,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child:
+                              Icon(Icons.folder_rounded, size: 18, color: p.primary),
+                        )
+                      : BookmarkAvatar(url: r.url ?? '', title: r.title, size: 32),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(r.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: p.text)),
+                      if (r.type != 'folder')
+                        Text(r.url ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: p.text3)),
+                      Text(
+                        r.type == 'folder' ? '文件夹 · 点击进入' : _pathOf(r.parentId, byId),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: p.text3),
+                      ),
+                    ],
+                  ),
+                ),
+                if (r.type != 'folder')
+                  Icon(Icons.open_in_new, size: 16, color: p.text3),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+
+  /// 排序拖放的落点提交：文件夹中心带（含其他书签固定尾）= 移入；
+  /// 其余 = 同级插行（序列排除 md-others，位置由服务端管理）
+  void _commitDrop(Node target, Offset global, List<Node> rows, List<Node> children) {
+    final dragged = _drag.dragId;
+    final zone = _drag.hoverZone ?? DropZone.after;
+    _drag.end();
+    if (dragged == null) return;
+    final othersId = _app.driver.othersId;
+    if (zone == DropZone.inside && target.type == 'folder') {
+      commitMoveInto(_app, rows, dragged, target.id);
+    } else {
+      final seq = List.of(children)..removeWhere((r) => r.id == othersId);
+      if (!seq.any((r) => r.id == target.id)) return;
+      commitReorderInsert(_app, _folderId, seq, dragged, target.id,
+          before: zone == DropZone.before);
+    }
+  }
+
+  String _host(String? url) => urlHost(url) ?? '书签';
+
+  void _toggle(String id) {
+    setState(() {
+      if (!_selected.remove(id)) _selected.add(id);
+      if (_selected.isEmpty) _selecting = false;
+    });
+  }
+
+  void _exitSelect() {
+    setState(() {
+      _selecting = false;
+      _selected.clear();
+    });
+  }
+
+  Future<void> _open(String? url) async {
+    if (url == null || url.isEmpty) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _rowAction(String action, Node n) async {
+    switch (action) {
+      case 'open':
+        await _open(n.url);
+      case 'edit':
+        await showEditSheet(context, _db, existing: n);
+      case 'delete':
+        await _app.driver.journalTouch(n.id, removed: true);
+        await (_db.delete(_db.nodes)..where((r) => r.id.equals(n.id))).go();
+    }
+  }
+
+  Future<void> _pickTag(List<Node> rows) async {
+    final counts = <String, int>{};
+    for (final r in rows) {
+      for (final t in tagsFromJson(r.tags)) {
+        counts[t] = (counts[t] ?? 0) + 1;
+      }
+    }
+    if (counts.isEmpty) {
+      _snack('还没有任何标签');
+      return;
+    }
+    final tags = counts.keys.toList()..sort();
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.clear_all),
+              title: const Text('全部标签'),
+              onTap: () => Navigator.pop(ctx, ''),
+            ),
+            for (final t in tags)
+              ListTile(
+                leading: const Icon(Icons.label_outline),
+                title: Text('$t (${counts[t]})'),
+                onTap: () => Navigator.pop(ctx, t),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null) setState(() => _tagFilter = chosen);
+  }
+
+  Future<void> _batchDelete() async {
+    final ids = _selected.toList();
+    for (final id in ids) {
+      await _app.driver.journalTouch(id, removed: true);
+    }
+    await (_db.delete(_db.nodes)..where((r) => r.id.isIn(ids))).go();
+    _exitSelect();
+  }
+
+  Future<void> _batchMove() async {
+    final target = await pickFolder(context, _db, excludeIds: _selected);
+    if (target == null) return;
+    final serverParent = target == 'root' ? '' : target;
+    // 落到目标桶尾部（与拖拽移入 commitMoveInto、web 批量移动 MaxPosition+1
+    // 语义一致）：旧桶位置带进新桶会撞上原有 sibling 的序位
+    final sibs = await (_db.select(_db.nodes)
+          ..where((r) => r.parentId.equals(serverParent) & r.id.isNotIn(_selected)))
+        .get();
+    var pos = 1.0;
+    for (final s in sibs) {
+      if (s.position >= pos) pos = s.position + 1.0;
+    }
+    final ids = _selected.toList();
+    for (var i = 0; i < ids.length; i++) {
+      await (_db.update(_db.nodes)..where((r) => r.id.equals(ids[i])))
+          .write(NodesCompanion(parentId: Value(serverParent), position: Value(pos + i)));
+      await _app.driver.journalTouch(ids[i]);
+    }
+    _exitSelect();
+  }
+
+  Future<void> _batchTag() async {
+    final tags = await promptTags(context);
+    if (tags == null) return;
+    // web BatchTagDialog 走 batch action:'tag'（服务端 append 到现有 tags）=
+    // 合并语义而非整组替换，逐行并集去重保持一致
+    for (final id in _selected) {
+      final row = await (_db.select(_db.nodes)..where((r) => r.id.equals(id))).getSingle();
+      final merged = mergeTags(tagsFromJson(row.tags), tags);
+      await (_db.update(_db.nodes)..where((r) => r.id.equals(id)))
+          .write(NodesCompanion(tags: Value(tagsToJson(merged))));
+      await _app.driver.journalTouch(id, tags: merged);
+    }
+    _exitSelect();
+  }
+}
