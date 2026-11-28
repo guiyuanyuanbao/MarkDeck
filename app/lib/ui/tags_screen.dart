@@ -1,15 +1,18 @@
-import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/client.dart' show ApiException;
 import '../state/app_controller.dart';
-import 'theme.dart';
 import '../store/database.dart';
-import 'edit_sheet.dart' show tagsFromJson, tagsToJson;
+import 'edit_sheet.dart' show tagsFromJson;
+import 'theme.dart';
 
 /// Tag management: counts, rename (merge = rename onto an existing name),
-/// delete. Server-side ops via the admin session? No — /api/tags/* accept
-/// device tokens (requireAny), so the paired identity suffices.
+/// delete. Server-side ops via /api/tags/rename and /api/tags/delete — the
+/// same endpoints the web TagsView uses (requireAny: the paired device token
+/// works). Server semantics apply: normalization, merge-dedup on rename,
+/// per-row revision bumps so every client re-pulls. Mirror tags follow via
+/// the driver's server-tags patch after the next reconcile.
 class TagsScreen extends StatelessWidget {
   const TagsScreen({super.key});
 
@@ -44,8 +47,8 @@ class TagsScreen extends StatelessWidget {
                   leading: Icon(Icons.label_outline, color: p.primary),
                   title: Text(tag),
                   trailing: Text('${counts[tag]}'),
-                  onTap: () => _rename(context, db, tag, counts.keys.toList()),
-                  onLongPress: () => _confirmDelete(context, db, tag),
+                  onTap: () => _rename(context, tag),
+                  onLongPress: () => _confirmDelete(context, tag),
                 );
               },
             );
@@ -55,7 +58,14 @@ class TagsScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _rename(BuildContext context, AppDatabase db, String oldName, List<String> existing) async {
+  void _toast(BuildContext context, String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  String _errMsg(Object e) =>
+      e is ApiException ? e.message : '网络异常，请稍后重试';
+
+  Future<void> _rename(BuildContext context, String oldName) async {
     final c = TextEditingController(text: oldName);
     final result = await showDialog<String>(
       context: context,
@@ -74,26 +84,24 @@ class TagsScreen extends StatelessWidget {
     );
     if (result == null || result.isEmpty || result == oldName) return;
     if (!context.mounted) return;
-    final controller = context.read<AppController>();
-    // merge = rename onto an existing name: rewrite rows locally, push tag
-    // updates through the touch journal; the server-side rename endpoint
-    // (POST /api/tags/rename) is fired by the driver's batch channel — for
-    // now rewrite rows via per-row update ops so tags propagate by LWW.
-    final rows = await (db.select(db.nodes)..where((n) => n.tags.like('%"$oldName"%'))).get();
-    for (final r in rows) {
-      final tags = tagsFromJson(r.tags).map((t) => t == oldName ? result : t).toList();
-      await (db.update(db.nodes)..where((n) => n.id.equals(r.id)))
-          .write(NodesCompanion(tags: Value(tagsToJson(tags))));
-      await controller.driver.journalTouch(r.id, tags: tags);
+    final app = context.read<AppController>();
+    try {
+      final r = await app.client
+          .post('/api/tags/rename', body: {'from': oldName, 'to': result}) as Map<String, dynamic>;
+      if (!context.mounted) return;
+      _toast(context, '已重命名（影响 ${r['affected'] ?? 0} 个书签）');
+    } catch (e) {
+      if (!context.mounted) return;
+      _toast(context, '重命名失败：${_errMsg(e)}');
     }
   }
 
-  Future<void> _confirmDelete(BuildContext context, AppDatabase db, String tag) async {
+  Future<void> _confirmDelete(BuildContext context, String tag) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('删除标签'),
-        content: Text('从所有书签移除标签「$tag」？'),
+        content: Text('从所有书签移除标签「$tag」？（不影响书签本身）'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
@@ -102,14 +110,15 @@ class TagsScreen extends StatelessWidget {
     );
     if (ok != true) return;
     if (!context.mounted) return;
-    final controller = context.read<AppController>();
-    final rows = await (db.select(db.nodes)..where((n) => n.tags.like('%"$tag"%'))).get();
-    for (final r in rows) {
-      final tags = tagsFromJson(r.tags).where((t) => t != tag).toList();
-      await (db.update(db.nodes)..where((n) => n.id.equals(r.id)))
-          .write(NodesCompanion(tags: Value(tagsToJson(tags))));
-      await controller.driver.journalTouch(r.id, tags: tags);
+    final app = context.read<AppController>();
+    try {
+      final r = await app.client
+          .post('/api/tags/delete', body: {'tag': tag}) as Map<String, dynamic>;
+      if (!context.mounted) return;
+      _toast(context, '已移除（影响 ${r['affected'] ?? 0} 个书签）');
+    } catch (e) {
+      if (!context.mounted) return;
+      _toast(context, '删除失败：${_errMsg(e)}');
     }
   }
 }
-

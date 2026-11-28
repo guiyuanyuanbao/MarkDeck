@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/client.dart' show ApiException;
 import '../state/app_controller.dart';
 import 'theme.dart';
 
@@ -34,16 +35,22 @@ class _AdminScreenState extends State<AdminScreen> {
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
-      final msg = e.toString();
       if (!mounted) return;
+      // 服务端 TOTP 缺失/错误 = 401 + "invalid or missing TOTP code"（大写
+      // TOTP）—— 必须按类型与大小写不敏感匹配，否则验证码输入框永远不会
+      // 出现，开启两步验证后无法登录，且文案会误报"密码错误"。
+      final status = e is ApiException ? e.status : 0;
+      final msg = e is ApiException ? e.message : e.toString();
       setState(() {
-        if (msg.contains('401')) {
-          _totpRequired = _totpRequired || msg.contains('totp');
-          _error = '密码错误${_totpRequired ? '（需要两步验证码）' : ''}';
-        } else if (msg.contains('429')) {
+        if (status == 401) {
+          _totpRequired = _totpRequired || msg.toLowerCase().contains('totp');
+          _error = _totpRequired ? '需要两步验证码，请输入 6 位动态码' : '密码错误';
+        } else if (status == 429) {
           _error = '尝试过多，已临时锁定（最长 15 分钟）';
-        } else {
+        } else if (msg.isNotEmpty) {
           _error = '登录失败：$msg';
+        } else {
+          _error = '登录失败：HTTP $status';
         }
       });
     } finally {

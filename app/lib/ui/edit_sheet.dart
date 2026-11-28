@@ -11,6 +11,12 @@ String tagsToJson(List<String> tags) => jsonEncode(tags);
 
 List<String> tagsFromJson(String j) => (jsonDecode(j) as List).cast<String>();
 
+/// Tag normalization parity with the server (store.normalizeTag): collapse
+/// inner whitespace, trim, lowercase. The server normalizes on every write,
+/// so un-normalized app tags would diverge from web counts/lists.
+String normalizeTag(String t) =>
+    t.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).join(' ').toLowerCase();
+
 /// Bottom-sheet editor for creating/editing a bookmark or folder. Writes
 /// the mirror immediately + journals the touch so the next reconcile
 /// pushes it with the right LWW clock.
@@ -104,19 +110,37 @@ class _EditSheetState extends State<_EditSheet> {
         tags: _tags.isEmpty ? null : _tags,
       );
     } else {
+      // title writes the mirror directly too: the touch journal can be
+      // overwritten by a later no-field touch (e.g. a drag reorder of the
+      // same row), and a mirror-only title change re-derives the push.
       await (widget.db.update(widget.db.nodes)..where((r) => r.id.equals(e.id))).write(
         NodesCompanion(
+          title: Value(title),
           url: _isUrl ? Value(_url.text.trim()) : const Value.absent(),
           note: Value(_note.text.trim()),
           favorite: Value(_favorite),
           tags: Value(jsonEncode(_tags)),
         ),
       );
+      // Clearing tags must go through the direct tags endpoint: the engine
+      // drops empty tag sets from update ops (TS byte-equality contract),
+      // so a cleared set would silently survive on the server and come back
+      // with the next pull. Non-empty sets ride the journal as before (LWW
+      // protected), matching the web's update-with-tags path.
+      final origTags = tagsFromJson(e.tags);
+      if (_tags.isEmpty && origTags.isNotEmpty) {
+        try {
+          await controller.client.put('/api/bookmarks/${e.id}/tags', body: {'tags': []});
+        } catch (_) {
+          // offline / revoked: the local clear stays queued-free; the next
+          // reconcile's server-tags patch restores the server set (LWW-safe)
+        }
+      }
       await controller.driver.journalTouch(
         e.id,
         title: title,
         url: _isUrl ? _url.text.trim() : null,
-        tags: _tags.isEmpty ? null : _tags,
+        tags: _tags,
       );
     }
     if (mounted) Navigator.of(context).pop();
@@ -221,7 +245,7 @@ class _TagsFieldState extends State<TagsField> {
         border: OutlineInputBorder(),
       ),
       onChanged: (v) => widget.onChanged(
-        v.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet().toList(),
+        v.split(',').map(normalizeTag).where((s) => s.isNotEmpty).toSet().toList(),
       ),
     );
   }

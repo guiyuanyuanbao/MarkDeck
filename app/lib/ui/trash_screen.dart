@@ -243,6 +243,24 @@ class _TrashScreenState extends State<TrashScreen> {
   }
 
   Future<void> _purge(Node n) async {
+    // 与 web TrashView 一致：彻底删除不可撤销，必须显式确认
+    final p = MdTheme.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('彻底删除'),
+        content: Text('确认要彻底删除「${n.title}」吗？此操作不可撤销。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: p.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('彻底删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
     try {
       await _app.client.post('/api/bookmarks/${n.id}/purge', admin: true);
       await _load();

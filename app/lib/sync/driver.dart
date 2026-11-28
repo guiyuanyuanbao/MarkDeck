@@ -271,6 +271,12 @@ class SyncDriver {
     // 2. execute local ops against the SQLite mirror
     await _executeLocalOps(plan.chromeOps);
 
+    // 2.5 pull server tags into the mirror. The engine's wire types carry no
+    // tags (byte-equality with the TS engine is frozen), so tags flow
+    // server→app only through this driver-level patch. Rows with a pending
+    // tag touch are skipped — our own push wins until the server answers.
+    await _syncServerTags(tree.nodes);
+
     // 3. both sides succeeded → advance base and clear consumed touches
     await _advanceBase(plan, tree.head);
     await db.delete(db.touches).go();
@@ -380,6 +386,40 @@ class SyncDriver {
     if (index <= 0) return sibs.first.position - 1.0;
     if (index >= sibs.length) return sibs.last.position + 1.0;
     return (sibs[index - 1].position + sibs[index].position) / 2.0;
+  }
+
+  /// Patch mirror tags from the server tree (web/plugin tag edits, tag
+  /// renames and first-pull tags). The engine never plans tag ops itself —
+  /// its wire types have no tags field — so without this the app would never
+  /// see tags written anywhere but this device. LWW-safe: rows whose touch
+  /// journal carries a pending tag push are left alone this cycle; if that
+  /// push loses LWW server-side, the next cycle (touches cleared) adopts the
+  /// server's answer here.
+  Future<void> _syncServerTags(List<ServerBookmark> nodes) async {
+    if (nodes.isEmpty) return;
+    final touches = await db.select(db.touches).get();
+    final pendingTag = {for (final t in touches) if (t.tags != null) t.id};
+    final rows = {for (final r in await db.allNodes()) r.id: r};
+    for (final n in nodes) {
+      if (pendingTag.contains(n.id)) continue; // our own push wins this cycle
+      final row = rows[n.id];
+      if (row == null) continue; // not placed yet (pending pass-3 create)
+      List<String> cur;
+      try {
+        cur = (jsonDecode(row.tags) as List).cast<String>();
+      } on FormatException {
+        cur = const [];
+      }
+      final srv = n.tags;
+      var same = cur.length == srv.length;
+      for (var i = 0; same && i < srv.length; i++) {
+        if (cur[i] != srv[i]) same = false;
+      }
+      if (!same) {
+        await (db.update(db.nodes)..where((r) => r.id.equals(n.id)))
+            .write(NodesCompanion(tags: Value(jsonEncode(srv))));
+      }
+    }
   }
 
   Future<void> _advanceBase(SyncPlan plan, int head) async {

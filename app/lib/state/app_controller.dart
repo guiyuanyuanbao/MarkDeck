@@ -172,6 +172,7 @@ class AppController extends ChangeNotifier {
 
   /// Unpair (settings: leave the sync set locally).
   Future<void> unpair() async {
+    final theme = themeId; // deleteAll wipes the theme key too — keep it
     _driver?.stop();
     await _statusSub?.cancel();
     await _identity.deleteAll();
@@ -182,6 +183,8 @@ class AppController extends ChangeNotifier {
     syncStatus = SyncStatus.unconfigured;
     serverUrl = null;
     deviceId = null;
+    themeId = theme;
+    await _identity.write(key: _kTheme, value: theme);
     notifyListeners();
   }
 

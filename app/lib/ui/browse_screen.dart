@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../api/sync_api.dart';
 import '../state/app_controller.dart';
 import '../store/database.dart';
 import 'edit_sheet.dart' show showEditSheet, showCreateFolder, tagsFromJson, tagsToJson;
@@ -34,6 +37,15 @@ class _BrowseScreenState extends State<BrowseScreen> {
   String _tagFilter = '';
   bool _searchOpen = false;
   final _query = TextEditingController();
+  // 全局搜索（web doSearch 对齐：/api/search + 300ms 防抖）
+  Timer? _searchDebounce;
+  int _searchSeq = 0;
+  bool _searching = false;
+  List<ServerBookmark>? _searchResults;
+  String? _searchError;
+
+  bool get _searchActive =>
+      _searchOpen && _query.text.trim().isNotEmpty;
 
   @override
   void initState() {
@@ -46,6 +58,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
     _reorderScroll.dispose();
     _drag.dispose();
     _query.dispose();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
@@ -96,11 +109,13 @@ class _BrowseScreenState extends State<BrowseScreen> {
                 if (_selecting) _batchBar(p),
                 Expanded(
                   child: snap.hasData
-                      ? (children.isEmpty
-                          ? _empty(p)
-                          : (_view == _ViewMode.grid
-                              ? _grid(p, children, rows)
-                              : _list(p, children, rows)))
+                      ? _searchActive
+                          ? _searchList(p, rows)
+                          : (children.isEmpty
+                              ? _empty(p)
+                              : (_view == _ViewMode.grid
+                                  ? _grid(p, children, rows)
+                                  : _list(p, children, rows)))
                       : Center(child: CircularProgressIndicator(color: p.primary)),
                 ),
                 if (_reordering) _reorderBarSlim(p),
@@ -127,15 +142,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
         final c = a.position.compareTo(b.position);
         return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
       });
-    final q = _query.text.trim().toLowerCase();
-    if (q.isNotEmpty) {
-      kids = kids
-          .where((r) =>
-              r.title.toLowerCase().contains(q) ||
-              (r.url ?? '').toLowerCase().contains(q) ||
-              r.note.toLowerCase().contains(q))
-          .toList();
-    }
+    // 搜索是全局的（/api/search，web 对齐），不走这里的本地过滤
     if (_tagFilter.isNotEmpty) {
       kids = kids.where((r) => tagsFromJson(r.tags).contains(_tagFilter)).toList();
     }
@@ -239,7 +246,18 @@ class _BrowseScreenState extends State<BrowseScreen> {
               // 排序模式下锁定其余工具（会改变可见集合，破坏拖拽映射）
               _iconBtn(p, Icons.search, _searchOpen ? '关闭搜索' : '搜索',
                   active: _searchOpen,
-                  onTap: _reordering ? null : () => setState(() => _searchOpen = !_searchOpen)),
+                  onTap: _reordering
+                      ? null
+                      : () => setState(() {
+                            _searchOpen = !_searchOpen;
+                            if (!_searchOpen) {
+                              _searchDebounce?.cancel();
+                              _query.clear();
+                              _searchResults = null;
+                              _searchError = null;
+                              _searching = false;
+                            }
+                          })),
               const SizedBox(width: 6),
               _iconBtn(
                 p,
@@ -268,16 +286,22 @@ class _BrowseScreenState extends State<BrowseScreen> {
             TextField(
               controller: _query,
               autofocus: true,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => _onQueryChanged(),
               decoration: InputDecoration(
                 isDense: true,
                 prefixIcon: const Icon(Icons.search, size: 18),
-                hintText: '搜索标题 / URL / 备注',
+                hintText: '全局搜索标题 / URL / 备注',
                 suffixIcon: _query.text.isEmpty
                     ? null
                     : IconButton(
                         icon: const Icon(Icons.close, size: 18),
-                        onPressed: () => setState(() => _query.clear()),
+                        onPressed: () => setState(() {
+                          _query.clear();
+                          _searchDebounce?.cancel();
+                          _searchResults = null;
+                          _searchError = null;
+                          _searching = false;
+                        }),
                       ),
               ),
             ),
@@ -837,6 +861,151 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   // ---- helpers ----
 
+  // ---- global search (web doSearch parity) ----
+
+  void _onQueryChanged() {
+    setState(() {});
+    _searchDebounce?.cancel();
+    final q = _query.text.trim();
+    if (q.isEmpty) {
+      _searchResults = null;
+      _searchError = null;
+      _searching = false;
+      return;
+    }
+    _searching = true;
+    final seq = ++_searchSeq;
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () => _runSearch(q, seq));
+  }
+
+  Future<void> _runSearch(String q, int seq) async {
+    try {
+      final j = await _app.client
+          .get('/api/search', query: {'q': q, 'limit': '50'}) as Map<String, dynamic>;
+      if (!mounted || seq != _searchSeq) return;
+      setState(() {
+        // server nil-encodes empty sets — never assume a non-null array
+        _searchResults = (j['results'] as List? ?? [])
+            .map((r) => ServerBookmark.fromJson(r as Map<String, dynamic>))
+            .toList();
+        _searching = false;
+        _searchError = null;
+      });
+    } catch (e) {
+      if (!mounted || seq != _searchSeq) return;
+      setState(() {
+        _searchError = '$e';
+        _searching = false;
+      });
+    }
+  }
+
+  String _pathOf(String parentId, Map<String, Node> byId) {
+    final parts = <String>[];
+    var cur = parentId;
+    var depth = 0;
+    while (cur.isNotEmpty && depth < 32) {
+      final row = byId[cur];
+      if (row == null) break;
+      parts.insert(0, row.title);
+      cur = row.parentId;
+      depth++;
+    }
+    return parts.isEmpty ? '书签栏' : parts.join(' / ');
+  }
+
+  Widget _searchList(MdPalette p, List<Node> rows) {
+    if (_searching && _searchResults == null) {
+      return Center(child: CircularProgressIndicator(color: p.primary));
+    }
+    if (_searchError != null) {
+      return Center(
+        child: Text('搜索失败：$_searchError',
+            style: TextStyle(color: p.danger, fontSize: 13)),
+      );
+    }
+    final res = _searchResults ?? const <ServerBookmark>[];
+    if (res.isEmpty) {
+      return Center(child: Text('没有匹配的书签', style: TextStyle(color: p.text3)));
+    }
+    final byId = {for (final r in rows) r.id: r};
+    return ListView.separated(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      itemCount: res.length,
+      separatorBuilder: (_, _) => Divider(height: 1, color: p.border, indent: 56),
+      itemBuilder: (context, i) {
+        final r = res[i];
+        return InkWell(
+          onTap: () {
+            if (r.type == 'folder') {
+              setState(() {
+                _folderId = r.id;
+                _searchDebounce?.cancel();
+                _query.clear();
+                _searchResults = null;
+                _searchOpen = false;
+              });
+            } else {
+              _open(r.url);
+            }
+          },
+          child: Container(
+            color: p.surface,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 36,
+                  child: r.type == 'folder'
+                      ? Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: p.primarySoft,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child:
+                              Icon(Icons.folder_rounded, size: 18, color: p.primary),
+                        )
+                      : BookmarkAvatar(url: r.url ?? '', title: r.title, size: 32),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(r.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: p.text)),
+                      if (r.type != 'folder')
+                        Text(r.url ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: p.text3)),
+                      Text(
+                        r.type == 'folder' ? '文件夹 · 点击进入' : _pathOf(r.parentId, byId),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: p.text3),
+                      ),
+                    ],
+                  ),
+                ),
+                if (r.type != 'folder')
+                  Icon(Icons.open_in_new, size: 16, color: p.text3),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+
   /// 排序拖放的落点提交：文件夹中心带（含其他书签固定尾）= 移入；
   /// 其余 = 同级插行（序列排除 md-others，位置由服务端管理）
   void _commitDrop(Node target, Offset global, List<Node> rows, List<Node> children) {
@@ -946,10 +1115,20 @@ class _BrowseScreenState extends State<BrowseScreen> {
     final target = await pickFolder(context, _db, excludeIds: _selected);
     if (target == null) return;
     final serverParent = target == 'root' ? '' : target;
-    for (final id in _selected) {
-      await (_db.update(_db.nodes)..where((r) => r.id.equals(id)))
-          .write(NodesCompanion(parentId: Value(serverParent)));
-      await _app.driver.journalTouch(id);
+    // 落到目标桶尾部（与拖拽移入 commitMoveInto、web 批量移动 MaxPosition+1
+    // 语义一致）：旧桶位置带进新桶会撞上原有 sibling 的序位
+    final sibs = await (_db.select(_db.nodes)
+          ..where((r) => r.parentId.equals(serverParent) & r.id.isNotIn(_selected)))
+        .get();
+    var pos = 1.0;
+    for (final s in sibs) {
+      if (s.position >= pos) pos = s.position + 1.0;
+    }
+    final ids = _selected.toList();
+    for (var i = 0; i < ids.length; i++) {
+      await (_db.update(_db.nodes)..where((r) => r.id.equals(ids[i])))
+          .write(NodesCompanion(parentId: Value(serverParent), position: Value(pos + i)));
+      await _app.driver.journalTouch(ids[i]);
     }
     _exitSelect();
   }
@@ -957,10 +1136,14 @@ class _BrowseScreenState extends State<BrowseScreen> {
   Future<void> _batchTag() async {
     final tags = await promptTags(context);
     if (tags == null) return;
+    // web BatchTagDialog 走 batch action:'tag'（服务端 append 到现有 tags）=
+    // 合并语义而非整组替换，逐行并集去重保持一致
     for (final id in _selected) {
+      final row = await (_db.select(_db.nodes)..where((r) => r.id.equals(id))).getSingle();
+      final merged = {...tagsFromJson(row.tags), ...tags}.toList();
       await (_db.update(_db.nodes)..where((r) => r.id.equals(id)))
-          .write(NodesCompanion(tags: Value(tagsToJson(tags))));
-      await _app.driver.journalTouch(id, tags: tags);
+          .write(NodesCompanion(tags: Value(tagsToJson(merged))));
+      await _app.driver.journalTouch(id, tags: merged);
     }
     _exitSelect();
   }
