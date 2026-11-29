@@ -38,11 +38,17 @@ class _PairScreenState extends State<PairScreen> {
     } catch (e) {
       final msg = e.toString();
       setState(() {
-        _error = msg.contains('401')
-            ? '配对码无效或已过期'
-            : msg.contains('429')
-                ? '尝试次数过多，请稍候再试'
-                : '连接失败：$msg';
+        if (msg.contains('401')) {
+          _error = '配对码无效或已过期';
+        } else if (msg.contains('429')) {
+          _error = '尝试次数过多，请稍候再试';
+        } else if (msg.contains('Cleartext HTTP traffic')) {
+          // Android 9+ blocks plaintext http:// unless the app opts in via
+          // networkSecurityConfig — surface the OS-level denial clearly.
+          _error = 'Android 9 及以上禁止明文 HTTP 连接，请使用 https:// 服务器地址';
+        } else {
+          _error = '连接失败：$msg';
+        }
       });
     } finally {
       if (mounted) setState(() => _busy = false);
