@@ -9,6 +9,7 @@ extension _BrowseGrid on _BrowseScreenState {
   // ---- grid (web BookmarkGrid card) ----
 
   Widget _grid(MdPalette p, List<Node> children, List<Node> rows) {
+    final othersId = _app.driver.othersId;
     return GridView.builder(
       padding: const EdgeInsets.all(16),
       controller: _reordering ? _reorderScroll : null,
@@ -23,6 +24,8 @@ extension _BrowseGrid on _BrowseScreenState {
         final n = children[i];
         final card = _card(p, n);
         if (!_reordering) return card;
+        // md-others 是服务端管理的固定尾项：可作移入/插行目标，不可拖动本体
+        final draggable = n.id != othersId;
         return ListenableBuilder(
           listenable: _drag,
           builder: (context, _) => DragTarget<String>(
@@ -30,24 +33,26 @@ extension _BrowseGrid on _BrowseScreenState {
             onMove: (d) =>
                 _drag.track(n, d.offset, grid: true, othersId: _app.driver.othersId),
             onLeave: (_) => _drag.clearHover(n.id),
-            onAcceptWithDetails: (d) => _commitDrop(n, d.offset, rows, children),
+            onAcceptWithDetails: (d) => unawaited(_commitDrop(n, d.offset, rows, children)),
             builder: (_, _, _) => KeyedSubtree(
               key: _drag.keyFor(n.id),
-              child: LongPressDraggable<String>(
-                data: n.id,
-                // 指尖锚点：details.offset 恒等于指尖全局坐标，DragOrderModel.track
-                // 的分区几何依赖这一点（默认 childDragAnchorStrategy 是被拖卡片
-                // 左上角，会把分区判定带偏）；视觉居中/上抬由 feedback 内部的
-                // Transform.translate 完成。
-                dragAnchorStrategy: pointerDragAnchorStrategy,
-                onDragStarted: () => _drag.start(n.id),
-                onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
-                onDragEnd: (_) => _drag.end(),
-                onDraggableCanceled: (_, _) => _drag.end(),
-                feedback: dragFeedback(context, p, n, grid: true),
-                childWhenDragging: Opacity(opacity: 0.3, child: card),
-                child: card,
-              ),
+              child: draggable
+                  ? LongPressDraggable<String>(
+                      data: n.id,
+                      // 指尖锚点：details.offset 恒等于指尖全局坐标，DragOrderModel.track
+                      // 的分区几何依赖这一点（默认 childDragAnchorStrategy 是被拖卡片
+                      // 左上角，会把分区判定带偏）；视觉居中/上抬由 feedback 内部的
+                      // Transform.translate 完成。
+                      dragAnchorStrategy: pointerDragAnchorStrategy,
+                      onDragStarted: () => _drag.start(n.id),
+                      onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
+                      onDragEnd: (_) => _drag.end(),
+                      onDraggableCanceled: (_, _) => _drag.end(),
+                      feedback: dragFeedback(context, p, n, grid: true),
+                      childWhenDragging: Opacity(opacity: 0.3, child: card),
+                      child: card,
+                    )
+                  : card,
             ),
           ),
         );

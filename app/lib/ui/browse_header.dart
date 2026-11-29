@@ -45,6 +45,12 @@ extension _BrowseHeader on _BrowseScreenState {
                             : () => setState(() {
                                   _folderId = crumbs[i].$1;
                                   _exitSelect();
+                                  // 换桶后 _drag 的行 key/悬停态仍指旧桶，残留
+                                  // 会让下一次拖拽分区错位：直接退出排序模式
+                                  if (_reordering) {
+                                    _reordering = false;
+                                    _drag.end();
+                                  }
                                 }),
                         child: Padding(
                           padding:

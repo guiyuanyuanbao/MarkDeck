@@ -160,30 +160,40 @@ extension _BrowseActions on _BrowseScreenState {
   }
 
 
-  /// 排序拖放的落点提交：文件夹中心带 = 移入；其余 = 同级插行。
-  /// md-others（其他书签）是固定尾项、不参与位置重写：对它 before/after
-  /// 都解释为「插到普通序列末尾」（seq 不含 others，target 换成末项）；
-  /// 中心带 inside = 移入其他书签文件夹。
-  void _commitDrop(Node target, Offset global, List<Node> rows, List<Node> children) {
+  /// 排序拖放的落点提交：文件夹图标区/网格中心带 = 移入（目标桶头部）；
+  /// 其余 = 同级插行。md-others（其他书签）是固定尾项、不参与位置重写：
+  /// 对它 before/after 都解释为「插到普通序列末尾」（seq 不含 others，
+  /// target 换成末项）；inside = 移入其他书签文件夹。
+  ///
+  /// 失败可见（web toast 对齐）：提交失败弹 SnackBar，不再静默吞错。
+  Future<void> _commitDrop(Node target, Offset global, List<Node> rows, List<Node> children) async {
     final dragged = _drag.dragId;
     final zone = _drag.hoverZone ?? DropZone.after;
     _drag.end();
     if (dragged == null) return;
     final othersId = _app.driver.othersId;
-    if (zone == DropZone.inside && target.type == 'folder') {
-      commitMoveInto(_app, rows, dragged, target.id);
-      return;
+    try {
+      if (zone == DropZone.inside && target.type == 'folder') {
+        if (dragged == target.id) return;
+        await commitMoveInto(_db, _app.driver, rows, dragged, target.id);
+        _snack('已移入「${target.title}」');
+        return;
+      }
+      final seq = List.of(children)..removeWhere((r) => r.id == othersId);
+      if (seq.isEmpty) return;
+      if (target.id == othersId) {
+        // 其他书签的 before/after = 列表末尾（它上方/下方）
+        await commitReorderInsert(_db, _app.driver, _folderId, seq, dragged, seq.last.id,
+            before: false);
+      } else {
+        if (!seq.any((r) => r.id == target.id)) return;
+        await commitReorderInsert(_db, _app.driver, _folderId, seq, dragged, target.id,
+            before: zone == DropZone.before);
+      }
+      _snack('已排序');
+    } catch (e) {
+      _snack('排序未能同步：$e');
     }
-    final seq = List.of(children)..removeWhere((r) => r.id == othersId);
-    if (seq.isEmpty) return;
-    if (target.id == othersId) {
-      // 其他书签的 before/after = 列表末尾（它上方/下方）
-      commitReorderInsert(_app, _folderId, seq, dragged, seq.last.id, before: false);
-      return;
-    }
-    if (!seq.any((r) => r.id == target.id)) return;
-    commitReorderInsert(_app, _folderId, seq, dragged, target.id,
-        before: zone == DropZone.before);
   }
 
   String _host(String? url) => urlHost(url) ?? '书签';
@@ -215,10 +225,26 @@ extension _BrowseActions on _BrowseScreenState {
         await _open(n.url);
       case 'edit':
         await showEditSheet(context, _db, existing: n);
+      case 'move':
+        // web「移动到…」单条路径：任意目标文件夹（自身子树被 picker 剪枝）
+        final target = await pickFolder(context, _db, excludeIds: {n.id});
+        if (target == null) return;
+        final serverParent = target == 'root' ? '' : target;
+        final rows = await _db.allNodes();
+        await commitMoveInto(_db, _app.driver, rows, n.id, target);
+        _snack('已移入「${_titleOf(rows, serverParent)}」');
       case 'delete':
         await _app.driver.journalTouch(n.id, removed: true);
         await (_db.delete(_db.nodes)..where((r) => r.id.equals(n.id))).go();
     }
+  }
+
+  String _titleOf(List<Node> rows, String serverParent) {
+    if (serverParent.isEmpty) return '书签栏';
+    for (final r in rows) {
+      if (r.id == serverParent) return r.title;
+    }
+    return '文件夹';
   }
 
   Future<void> _pickTag(List<Node> rows) async {
@@ -309,22 +335,33 @@ extension _BrowseActions on _BrowseScreenState {
     final target = await pickFolder(context, _db, excludeIds: _selected);
     if (target == null) return;
     final serverParent = target == 'root' ? '' : target;
-    // 落到目标桶尾部（与拖拽移入 commitMoveInto、web 批量移动 MaxPosition+1
-    // 语义一致）：旧桶位置带进新桶会撞上原有 sibling 的序位
+    // web batch move 语义 = 落到目标桶头部：被选项按所选顺序占据 1..n，
+    // 原有成员整体后移，整桶重编号。旧桶不重写（sweep 只对齐 rank）。
     final sibs = await (_db.select(_db.nodes)
           ..where((r) => r.parentId.equals(serverParent) & r.id.isNotIn(_selected)))
-        .get();
-    var pos = 1.0;
-    for (final s in sibs) {
-      if (s.position >= pos) pos = s.position + 1.0;
-    }
+        .get()
+      ..sort((a, b) {
+        final c = a.position.compareTo(b.position);
+        return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
+      });
     final ids = _selected.toList();
     for (var i = 0; i < ids.length; i++) {
       await (_db.update(_db.nodes)..where((r) => r.id.equals(ids[i])))
-          .write(NodesCompanion(parentId: Value(serverParent), position: Value(pos + i)));
+          .write(NodesCompanion(parentId: Value(serverParent), position: Value((i + 1).toDouble())));
       await _app.driver.journalTouch(ids[i]);
     }
+    var slot = ids.length + 1.0;
+    for (final s in sibs) {
+      await (_db.update(_db.nodes)..where((r) => r.id.equals(s.id)))
+          .write(NodesCompanion(position: Value(slot)));
+      slot += 1.0;
+    }
+    // 目标桶 sweep 佐证：被移项的 journal 只兜内容位次，兄弟平移要靠
+    // 父桶 reordered 才会被 sweep 重排到服务端
+    final bucketKey = serverParent.isEmpty ? 'root' : serverParent;
+    await _app.driver.journalReorder(bucketKey);
     _exitSelect();
+    _snack('已移动 ${ids.length} 项');
   }
 
   Future<void> _batchTag() async {

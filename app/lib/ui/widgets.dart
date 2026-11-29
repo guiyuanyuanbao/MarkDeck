@@ -86,6 +86,27 @@ class _BookmarkAvatarState extends State<BookmarkAvatar> {
 
 /// Shared UI helpers kept from v1: folder picker + tag prompt + codecs.
 
+/// ids 及其全部后代（闭包）。移动目标的循环防护：目标候选里剪掉被移项
+/// 自己的整个子树——服务端会 400，但客户端先挡住才能给出清晰交互。
+Set<String> withDescendants(Iterable<Node> rows, Iterable<String> ids) {
+  final byParent = <String, List<String>>{};
+  for (final r in rows) {
+    (byParent[r.parentId] ??= []).add(r.id);
+  }
+  final out = <String>{};
+  void absorb(String id) {
+    if (!out.add(id)) return;
+    for (final child in byParent[id] ?? const <String>[]) {
+      absorb(child);
+    }
+  }
+
+  for (final id in ids) {
+    absorb(id);
+  }
+  return out;
+}
+
 /// Folder picker dialog: walk the mirror tree, return the picked folder id
 /// ('root' = bar bucket) or null when cancelled.
 Future<String?> pickFolder(
@@ -191,8 +212,14 @@ class _FolderPickerState extends State<_FolderPicker> {
           builder: (context, snap) {
             final rows = snap.data ?? const <Node>[];
             final serverParent = _current == 'root' ? '' : _current;
+            // 循环防护：候选目标剪掉被移项及其全部后代（服务端 Move 的
+            // 子树校验会 400，这里先把不可达目标从列表里去掉）
+            final excluded = withDescendants(rows, widget.excludeIds);
             final folders = rows
-                .where((r) => r.type == 'folder' && r.parentId == serverParent)
+                .where((r) =>
+                    r.type == 'folder' &&
+                    r.parentId == serverParent &&
+                    !excluded.contains(r.id))
                 .toList()
               ..sort((a, b) {
                 final c = a.position.compareTo(b.position);
@@ -244,14 +271,10 @@ class _FolderPickerState extends State<_FolderPicker> {
                                           : parent.parentId);
                                 })),
                       for (final f in folders)
-                        if (!widget.excludeIds.contains(f.id))
-                          _pickerRow(p, Icons.folder_rounded, f.title,
-                              onTap: () => setState(() => _current = f.id),
-                              folder: true),
-                      if (folders
-                          .where((f) => !widget.excludeIds.contains(f.id))
-                          .isEmpty &&
-                          _current != 'root')
+                        _pickerRow(p, Icons.folder_rounded, f.title,
+                            onTap: () => setState(() => _current = f.id),
+                            folder: true),
+                      if (folders.isEmpty && _current != 'root')
                         Padding(
                           padding: const EdgeInsets.all(16),
                           child: Text('此文件夹下没有子文件夹了',

@@ -4,8 +4,8 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 
 import '../core/urls.dart';
-import '../state/app_controller.dart';
 import '../store/database.dart';
+import '../sync/driver.dart' show SyncDriver;
 import 'common.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -53,38 +53,19 @@ class DragOrderModel extends ChangeNotifier {
     final left = box.localToGlobal(Offset.zero).dx;
     final w = box.size.width;
     final h = box.size.height;
+    // 双轴都归一化到 0..1（web gridDropZone 同款输入）：此前 dy 是像素、
+    // dx 是比例，网格里 1-dy 恒为负 → afterEdge 恒最小 → 每次投放都被判
+    // 成「放到后面」，文件夹中心移入永远不可达（de00833 回归）。
     final dx = (global.dx - left) / w;
-    final dy = global.dy - top;
-    DropZone zone;
-    if (!grid) {
-      if (target.type == 'folder') {
-        // 文件夹行（含其他书签固定尾项）：上下 25% = 前后插行（拖到其他
-        // 书签上半区 = 插到列表末尾），中间带 = 移入
-        if (dy < h * 0.25) {
-          zone = DropZone.before;
-        } else if (dy > h * 0.75) {
-          zone = DropZone.after;
-        } else {
-          zone = DropZone.inside;
-        }
-      } else {
-        zone = dy < h / 2 ? DropZone.before : DropZone.after;
-      }
-    } else {
-      // web gridDropZone 同款 nearest-edge：四缘最近者胜。文件夹卡只有
-      // 「四缘都离得远（>25%）」才算移入——从上/下缘接近 = before/after
-      // 插行（这也让「拖到其他书签上缘 = 插到列表末尾」可行）。
-      final beforeEdge = math.min(dx, dy);
-      final afterEdge = math.min(1 - dx, 1 - dy);
-      if (target.type == 'folder' &&
-          beforeEdge > 0.25 &&
-          afterEdge > 0.25 &&
-          target.id != othersId) {
-        zone = DropZone.inside;
-      } else {
-        zone = beforeEdge <= afterEdge ? DropZone.before : DropZone.after;
-      }
-    }
+    final dy = (global.dy - top) / h;
+    final iconRegion = !grid && dx * w < _listIconZoneWidth;
+    final zone = resolveDropZone(
+      grid: grid,
+      isFolder: target.type == 'folder',
+      dx: dx,
+      dy: dy,
+      iconRegion: iconRegion,
+    );
     if (hoverId != target.id || hoverZone != zone) {
       hoverId = target.id;
       hoverZone = zone;
@@ -132,6 +113,39 @@ class DragOrderModel extends ChangeNotifier {
   }
 }
 
+/// 列表行的「移入」触达区宽度：左侧图标一带（app 无侧边栏树，这是列表
+/// 视图里唯一的拖拽移入口）。超出此区 = 上下 50% 插行（web BookmarkList
+/// 行语义：上 50% 前插 / 下 50% 后插）。
+const double _listIconZoneWidth = 48.0;
+
+/// 落点分区纯函数（表驱动测试对齐 web bookmarkDnd.test.ts）。dx/dy 均为
+/// 0..1 归一化（目标行/卡内比例），[iconRegion] 仅列表行有效。
+///
+/// - 网格：nearest-edge（web gridDropZone 逐字）——before=min(dx,dy)、
+///   after=min(1-dx,1-dy)，文件夹且两缘都 >0.25 = 中心移入；平局归 before。
+///   md-others 卡与普通文件夹一致：中心 = 移入其他书签桶（此前被
+///   `target.id != othersId` 硬禁，网格永远移入不了其他书签）。
+/// - 列表：文件夹行图标区 = 移入；其余上下 50% = 前插/后插；URL 行 50/50。
+///   md-others 行的 before/after 由 _commitDrop 归并为「普通序列末尾」。
+DropZone resolveDropZone({
+  required bool grid,
+  required bool isFolder,
+  required double dx,
+  required double dy,
+  bool iconRegion = false,
+}) {
+  if (!grid) {
+    if (isFolder && iconRegion) return DropZone.inside;
+    return dy < 0.5 ? DropZone.before : DropZone.after;
+  }
+  final beforeEdge = math.min(dx, dy);
+  final afterEdge = math.min(1 - dx, 1 - dy);
+  if (isFolder && beforeEdge > 0.25 && afterEdge > 0.25) {
+    return DropZone.inside;
+  }
+  return beforeEdge <= afterEdge ? DropZone.before : DropZone.after;
+}
+
 /// 目标能否接收被拖项：不能是自己；文件夹目标不能在被拖项的子树内（环）
 bool canAcceptDrop(List<Node> rows, String draggedId, Node target) {
   if (draggedId == target.id) return false;
@@ -147,7 +161,8 @@ bool canAcceptDrop(List<Node> rows, String draggedId, Node target) {
 
 /// 同级插行：从纯位置序列摘出被拖项，插到目标前/后，整桶重写 1..n。
 /// 序列须排除 md-others（固定尾项，位置由服务端管理，永不重写）。
-Future<void> commitReorderInsert(AppController app, String folderId, List<Node> seq,
+Future<void> commitReorderInsert(
+    AppDatabase db, SyncDriver driver, String folderId, List<Node> seq,
     String draggedId, String targetId,
     {required bool before}) async {
   final from = seq.indexWhere((r) => r.id == draggedId);
@@ -159,31 +174,46 @@ Future<void> commitReorderInsert(AppController app, String folderId, List<Node> 
   for (var i = 0; i < seq.length; i++) {
     final pos = (i + 1).toDouble();
     if ((seq[i].position - pos).abs() < 1e-9) continue;
-    await (app.db.update(app.db.nodes)..where((r) => r.id.equals(seq[i].id)))
+    await (db.update(db.nodes)..where((r) => r.id.equals(seq[i].id)))
         .write(NodesCompanion(position: Value(pos)));
   }
-  await app.driver.journalTouch(draggedId);
+  await driver.journalTouch(draggedId);
   final bucketKey = folderId == 'root' ? 'root' : folderId;
-  await app.driver.journalReorder(bucketKey);
+  await driver.journalReorder(bucketKey);
 }
 
-/// 拖入文件夹：落到目标桶尾部（MaxPosition+1），改父 + 写位置 + journal
+/// 拖入文件夹：对齐 web batch move 语义 = 落到目标桶头部。改父后整桶
+/// 重编号 1..n（被拖项第 1 位），journal 被拖行 + 目标父（reordered）——
+/// 只 journal 被拖行时目标桶兄弟的位次漂移没有 sweep 佐证，服务端会排
+/// 在中间而不是头部。md-others 桶内位置同样由这里重写（服务端只管它
+/// 自身的尾项位置，不管桶内成员）。
 Future<void> commitMoveInto(
-    AppController app, List<Node> rows, String draggedId, String targetFolderId) async {
+    AppDatabase db, SyncDriver driver, List<Node> rows, String draggedId, String targetFolderId) async {
+  final serverParent =
+      targetFolderId == 'root' ? '' : targetFolderId;
+  // 目标桶现有成员（按 position, createdAt = 显示序）：被拖项插到最前，
+  // 其余成员依次后移，整桶重写 1..n
   final siblings = rows
-      .where((r) => r.parentId == targetFolderId && r.id != draggedId)
+      .where((r) => r.parentId == serverParent && r.id != draggedId)
       .toList()
         ..sort((a, b) {
           final c = a.position.compareTo(b.position);
           return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
         });
-  final pos = siblings.isEmpty ? 1.0 : siblings.last.position + 1;
-  await (app.db.update(app.db.nodes)..where((r) => r.id.equals(draggedId)))
+  await (db.update(db.nodes)..where((r) => r.id.equals(draggedId)))
       .write(NodesCompanion(
-    parentId: Value(targetFolderId),
-    position: Value(pos),
+    parentId: Value(serverParent),
+    position: const Value(1.0),
   ));
-  await app.driver.journalTouch(draggedId);
+  var slot = 2.0;
+  for (final s in siblings) {
+    await (db.update(db.nodes)..where((r) => r.id.equals(s.id)))
+        .write(NodesCompanion(position: Value(slot)));
+    slot += 1.0;
+  }
+  await driver.journalTouch(draggedId);
+  final bucketKey = serverParent.isEmpty ? 'root' : serverParent;
+  await driver.journalReorder(bucketKey);
 }
 
 /// 拖动时的浮起预览：列表行式（同构宽行）或网格卡片式（与所拖视图同形）。
@@ -301,29 +331,32 @@ String _hostOf(String? url) {
   }
 }
 
-Widget dropLine(MdPalette p, {bool vertical = false}) {
+/// web .drop-line：2px primary 线 + 左端 8px 圆点。圆点用 Stack Clip.none 出界
+/// 绘制——负 margin 会触发 Container 的 isNonNegative 断言（实机红屏）。
+/// [visible]=false 时渲染同尺寸透明占位：插入线出现/消失不改变行高，
+/// 悬停中的分区几何不漂移。
+Widget dropLine(MdPalette p, {bool vertical = false, bool visible = true}) {
+  final color = visible ? p.primary : Colors.transparent;
   if (vertical) {
     return Container(
       width: 2.5,
       margin: const EdgeInsets.symmetric(vertical: 8),
-      color: p.primary,
+      color: color,
     );
   }
-  // web .drop-line：2px primary 线 + 左端 8px 圆点。圆点用 Stack Clip.none 出界
-  // 绘制——负 margin 会触发 Container 的 isNonNegative 断言（实机红屏）。
   return SizedBox(
     height: 2.5,
     child: Stack(
       clipBehavior: Clip.none,
       children: [
-        Positioned(left: 12, right: 12, top: 0, bottom: 0, child: ColoredBox(color: p.primary)),
+        Positioned(left: 12, right: 12, top: 0, bottom: 0, child: ColoredBox(color: color)),
         Positioned(
           left: 8,
           top: -3,
           child: Container(
             width: 8,
             height: 8,
-            decoration: BoxDecoration(color: p.primary, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
         ),
       ],

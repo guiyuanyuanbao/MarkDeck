@@ -62,6 +62,19 @@ class _BrowseScreenState extends State<BrowseScreen> {
   bool get _searchActive =>
       _searchOpen && _query.text.trim().isNotEmpty;
 
+  // 同步成功后检查被服务端拒绝的 op：静默吞掉会让「拖了没生效」成谜
+  int _rejectEpochSeen = -1;
+
+  void _checkRejects() {
+    final app = context.read<AppController>();
+    if (app.dataEpoch == _rejectEpochSeen) return;
+    _rejectEpochSeen = app.dataEpoch;
+    final rejects = app.driver.lastRejects;
+    if (rejects.isNotEmpty) {
+      _snack('${rejects.length} 项操作被服务端拒绝（可能被其他设备的更新覆盖）');
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -100,6 +113,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
   @override
   Widget build(BuildContext context) {
     final p = MdTheme.of(context);
+    _checkRejects();
     // Bare tab page (no Scaffold of its own): the shell provides the bottom
     // nav, this SafeArea keeps the header clear of the status bar. PopScope
     // lets the SYSTEM back gesture/button exit in-page modes (排序/选择)

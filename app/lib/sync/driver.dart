@@ -112,6 +112,11 @@ class SyncDriver {
   DateTime? lastSuccessAt;
   SyncStats? lastStats;
 
+  /// Server ids whose ops the last apply REJECTED (per-op win=false /
+  /// error). Surfaced for UI feedback — a silently dropped position push
+  /// reads to the user as "dragging does nothing".
+  List<String> lastRejects = const [];
+
   final _statusController = StreamController<SyncStatus>.broadcast();
   Stream<SyncStatus> get statusStream => _statusController.stream;
 
@@ -183,6 +188,10 @@ class SyncDriver {
 
   /// Journal a local edit so the next reconcile pushes it with the right
   /// LWW timestamp. Not an op queue — the engine re-derives the diff.
+  ///
+  /// Patch semantics: omitted fields keep any value already journaled on
+  /// this row (insertOnConflictUpdate with Value.absent). A drag reorder
+  /// right after a tag edit must not erase the pending tags push.
   Future<void> journalTouch(
     String id, {
     bool removed = false,
@@ -196,9 +205,9 @@ class SyncDriver {
       id: id,
       at: Value(now),
       removed: Value(removed),
-      title: Value(title),
-      url: Value(url),
-      tags: Value(tags == null ? null : jsonEncode(tags)),
+      title: title == null ? const Value.absent() : Value(title),
+      url: url == null ? const Value.absent() : Value(url),
+      tags: tags == null ? const Value.absent() : Value(jsonEncode(tags)),
       reordered: Value(reordered),
     ));
     _schedule('local-edit');
@@ -264,8 +273,15 @@ class SyncDriver {
     lastStats = plan.stats;
 
     // 1. push server ops first — the server's LWW judges each one
+    lastRejects = const [];
     if (plan.serverOps.isNotEmpty) {
-      await api.apply([for (final o in plan.serverOps) o.toJson(deviceId)]);
+      final result = await api.apply([for (final o in plan.serverOps) o.toJson(deviceId)]);
+      // per-op rejection is normal LWW loss, but silently swallowing it
+      // turns "drag did nothing" into a mystery: surface the ids
+      lastRejects = [
+        for (final r in result.results)
+          if (!r.win && r.error != null) r.id,
+      ];
     }
 
     // 2. execute local ops against the SQLite mirror

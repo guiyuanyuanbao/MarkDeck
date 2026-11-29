@@ -10,6 +10,7 @@ extension _BrowseList on _BrowseScreenState {
 
   Widget _list(MdPalette p, List<Node> children, List<Node> rows) {
     if (_reordering) {
+      final othersId = _app.driver.othersId;
       return ListView.builder(
         controller: _reorderScroll,
         // 与普通模式同水平内边距：排序行不再顶到屏幕两缘
@@ -17,6 +18,8 @@ extension _BrowseList on _BrowseScreenState {
         itemCount: children.length,
         itemBuilder: (context, i) {
           final n = children[i];
+          // md-others 是服务端管理的固定尾项：可作移入目标，不可拖动本体
+          final draggable = n.id != othersId;
           return ListenableBuilder(
             listenable: _drag,
             builder: (context, _) {
@@ -25,34 +28,40 @@ extension _BrowseList on _BrowseScreenState {
               final lineAbove = showLine && _drag.hoverZone == DropZone.before;
               return Column(
                 children: [
-                  if (lineAbove) dropLine(p),
+                  // 常驻占位：插入线出现/消失不再改变行高，消除悬停中
+                  // 阈值抖动（边界反复跳区 → 投放落错位置）
+                  dropLine(p, visible: lineAbove),
                   DragTarget<String>(
                     onWillAcceptWithDetails: (d) => canAcceptDrop(rows, d.data, n),
                     onMove: (d) =>
                         _drag.track(n, d.offset, grid: false, othersId: _app.driver.othersId),
                     onLeave: (_) => _drag.clearHover(n.id),
-                    onAcceptWithDetails: (d) => _commitDrop(n, d.offset, rows, children),
+                    onAcceptWithDetails: (d) => unawaited(_commitDrop(n, d.offset, rows, children)),
                     builder: (_, _, _) => KeyedSubtree(
                       key: _drag.keyFor(n.id),
-                      child: LongPressDraggable<String>(
-                        data: n.id,
-                        // 指尖锚点：details.offset 恒等于指尖全局坐标（track 几何
-                        // 依赖），视觉居中由 feedback 内部 Transform.translate 完成
-                        dragAnchorStrategy: pointerDragAnchorStrategy,
-                        onDragStarted: () => _drag.start(n.id),
-                        onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
-                        onDragEnd: (_) => _drag.end(),
-                        onDraggableCanceled: (_, _) => _drag.end(),
-                        feedback: dragFeedback(context, p, n),
-                        childWhenDragging:
-                            Opacity(opacity: 0.3, child: _listRowBody(p, n, reorder: true)),
-                        child: _listRowBody(p, n, reorder: true,
-                            inside: _drag.hoverId == n.id &&
-                                _drag.hoverZone == DropZone.inside),
-                      ),
+                      child: draggable
+                          ? LongPressDraggable<String>(
+                              data: n.id,
+                              // 指尖锚点：details.offset 恒等于指尖全局坐标（track 几何
+                              // 依赖），视觉居中由 feedback 内部 Transform.translate 完成
+                              dragAnchorStrategy: pointerDragAnchorStrategy,
+                              onDragStarted: () => _drag.start(n.id),
+                              onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
+                              onDragEnd: (_) => _drag.end(),
+                              onDraggableCanceled: (_, _) => _drag.end(),
+                              feedback: dragFeedback(context, p, n),
+                              childWhenDragging: Opacity(
+                                  opacity: 0.3, child: _listRowBody(p, n, reorder: true)),
+                              child: _listRowBody(p, n, reorder: true,
+                                  inside: _drag.hoverId == n.id &&
+                                      _drag.hoverZone == DropZone.inside),
+                            )
+                          : _listRowBody(p, n, reorder: true,
+                              inside: _drag.hoverId == n.id &&
+                                  _drag.hoverZone == DropZone.inside),
                     ),
                   ),
-                  if (showLine && !lineAbove) dropLine(p),
+                  dropLine(p, visible: showLine && !lineAbove),
                 ],
               );
             },
@@ -255,6 +264,7 @@ extension _BrowseList on _BrowseScreenState {
       itemBuilder: (_) => const [
         PopupMenuItem(value: 'open', child: Text('打开')),
         PopupMenuItem(value: 'edit', child: Text('编辑')),
+        PopupMenuItem(value: 'move', child: Text('移动到…')),
         PopupMenuItem(value: 'delete', child: Text('删除')),
       ],
     );
@@ -274,7 +284,7 @@ extension _BrowseList on _BrowseScreenState {
       title: _folderId == 'root' ? '还没有书签' : '这个文件夹是空的',
       hint: _folderId == 'root'
           ? '桌面端与插件中的书签会自动同步到这里'
-          : '点「新书签」添加，或从其它设备同步',
+          : '点「新书签」添加 · 或用行菜单「移动到…」移入书签',
     );
   }
 }
