@@ -390,19 +390,27 @@ class SyncDriver {
 
   /// Patch mirror tags from the server tree (web/plugin tag edits, tag
   /// renames and first-pull tags). The engine never plans tag ops itself —
-  /// its wire types have no tags field — so without this the app would never
-  /// see tags written anywhere but this device. LWW-safe: rows whose touch
-  /// journal carries a pending tag push are left alone this cycle; if that
-  /// push loses LWW server-side, the next cycle (touches cleared) adopts the
-  /// server's answer here.
+  /// its wire types have no tags field — so tags flow server→app only
+  /// through this driver-level patch. LWW-safe: rows whose touch journal
+  /// carries a pending tag push are skipped this cycle; if that push loses
+  /// LWW server-side, the next cycle (touches cleared) adopts the server's
+  /// answer here.
   Future<void> _syncServerTags(List<ServerBookmark> nodes) async {
     if (nodes.isEmpty) return;
     final touches = await db.select(db.touches).get();
     final pendingTag = {for (final t in touches) if (t.tags != null) t.id};
     final rows = {for (final r in await db.allNodes()) r.id: r};
+    // server id -> mirror row id. Rows the app created locally keep their
+    // UI-minted mirror id while the engine pushes them under a minted
+    // server id; the binding lives in base_entries.localId (rows absorbed
+    // from the server have localId == serverId).
+    final binding = {
+      for (final b in await db.select(db.baseEntries).get())
+        b.serverId: b.localId ?? b.serverId,
+    };
     for (final n in nodes) {
       if (pendingTag.contains(n.id)) continue; // our own push wins this cycle
-      final row = rows[n.id];
+      final row = rows[binding[n.id] ?? n.id];
       if (row == null) continue; // not placed yet (pending pass-3 create)
       List<String> cur;
       try {
@@ -416,7 +424,9 @@ class SyncDriver {
         if (cur[i] != srv[i]) same = false;
       }
       if (!same) {
-        await (db.update(db.nodes)..where((r) => r.id.equals(n.id)))
+        // write through the MIRROR id (row.id), not the server id: for
+        // app-created rows the mirror row keeps its UI-minted id
+        await (db.update(db.nodes)..where((r) => r.id.equals(row.id)))
             .write(NodesCompanion(tags: Value(jsonEncode(srv))));
       }
     }

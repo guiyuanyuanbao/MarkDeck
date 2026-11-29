@@ -265,4 +265,76 @@ void main() {
         reason: 'create ops carry non-empty tag sets');
     expect(api.nextTree.map((n) => n.id), contains(createOps.first['id']));
   });
+
+  test('web tags reach app-created rows through the server-id binding', () async {
+    // The app-created mirror row keeps its UI-minted local id while the
+    // engine pushes it under a minted server id (base_entries.localId holds
+    // the binding). The server-tags patch must resolve server ids through
+    // that binding or web-side tag edits never reach such rows.
+    api.nextTree = [
+      ServerBookmark(
+          id: 'md-others',
+          parentId: '',
+          type: 'folder',
+          title: '其他书签',
+          position: 9999,
+          revision: 6,
+          updatedAt: 1000),
+    ];
+    await driver.reconcile('seed');
+    api.appliedBatches.clear();
+
+    const localId = 'i5zclock-xyz';
+    await db.into(db.nodes).insert(NodesCompanion.insert(
+          id: localId,
+          parentId: const Value(''),
+          type: 'url',
+          title: '离线页',
+          url: const Value('https://offline'),
+          position: const Value(2.0),
+          createdAt: Value(1900),
+        ));
+    await driver.journalTouch(localId);
+    // intercept: rewrite the create op id to the server-minted id the way
+    // the engine's mintStableId does, and record the binding in base
+    await driver.reconcile('create');
+    final createOps = [
+      for (final batch in api.appliedBatches)
+        for (final op in batch)
+          if (op['op'] == 'create' && op['title'] == '离线页') op,
+    ];
+    expect(createOps, hasLength(1));
+    final minted = createOps.first['id'] as String;
+    expect(minted, isNot(localId), reason: 'engine mints a server id');
+    // the binding exists in base (server id -> mirror local id)
+    final base = await (db.select(db.baseEntries)
+          ..where((b) => b.serverId.equals(minted)))
+        .getSingleOrNull();
+    expect(base?.localId, localId);
+
+    // web writes tags afterwards: next tree carries them under the SERVER id
+    api.nextTree = [
+      ServerBookmark(
+          id: minted,
+          parentId: '',
+          type: 'url',
+          title: '离线页',
+          url: 'https://offline',
+          position: 2,
+          revision: 9,
+          updatedAt: 2000,
+          tags: ['web-side']),
+      ServerBookmark(
+          id: 'md-others',
+          parentId: '',
+          type: 'folder',
+          title: '其他书签',
+          position: 9999,
+          revision: 10,
+          updatedAt: 1000),
+    ];
+    await driver.reconcile('web-tags');
+    expect(await mirrorTags(localId), jsonEncode(['web-side']),
+        reason: 'server ids must resolve through the base binding');
+  });
 }
