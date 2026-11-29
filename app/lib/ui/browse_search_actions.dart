@@ -160,8 +160,10 @@ extension _BrowseActions on _BrowseScreenState {
   }
 
 
-  /// 排序拖放的落点提交：文件夹中心带（含其他书签固定尾）= 移入；
-  /// 其余 = 同级插行（序列排除 md-others，位置由服务端管理）
+  /// 排序拖放的落点提交：文件夹中心带 = 移入；其余 = 同级插行。
+  /// md-others（其他书签）是固定尾项、不参与位置重写：对它 before/after
+  /// 都解释为「插到普通序列末尾」（seq 不含 others，target 换成末项）；
+  /// 中心带 inside = 移入其他书签文件夹。
   void _commitDrop(Node target, Offset global, List<Node> rows, List<Node> children) {
     final dragged = _drag.dragId;
     final zone = _drag.hoverZone ?? DropZone.after;
@@ -170,12 +172,18 @@ extension _BrowseActions on _BrowseScreenState {
     final othersId = _app.driver.othersId;
     if (zone == DropZone.inside && target.type == 'folder') {
       commitMoveInto(_app, rows, dragged, target.id);
-    } else {
-      final seq = List.of(children)..removeWhere((r) => r.id == othersId);
-      if (!seq.any((r) => r.id == target.id)) return;
-      commitReorderInsert(_app, _folderId, seq, dragged, target.id,
-          before: zone == DropZone.before);
+      return;
     }
+    final seq = List.of(children)..removeWhere((r) => r.id == othersId);
+    if (seq.isEmpty) return;
+    if (target.id == othersId) {
+      // 其他书签的 before/after = 列表末尾（它上方/下方）
+      commitReorderInsert(_app, _folderId, seq, dragged, seq.last.id, before: false);
+      return;
+    }
+    if (!seq.any((r) => r.id == target.id)) return;
+    commitReorderInsert(_app, _folderId, seq, dragged, target.id,
+        before: zone == DropZone.before);
   }
 
   String _host(String? url) => urlHost(url) ?? '书签';

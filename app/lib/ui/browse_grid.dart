@@ -66,7 +66,7 @@ extension _BrowseGrid on _BrowseScreenState {
     if (zone == null) {
       border = Border.fromBorderSide(side(selected ? p.primary : p.border));
     } else if (zone == DropZone.before) {
-      // 左缘插入线
+      // 左缘插入线（web .drop-before 同款粗缘）
       border = Border(left: side(p.primary, 4), top: side(p.primary, 1.5), right: side(p.border), bottom: side(p.border));
     } else if (zone == DropZone.after) {
       // 右缘插入线
@@ -76,7 +76,11 @@ extension _BrowseGrid on _BrowseScreenState {
       border = Border.fromBorderSide(side(p.primary, 2));
     }
     return Material(
-      color: inside || (selected && !_reordering) ? p.primarySoft : p.surface,
+      // 列表体感对齐：before/after 时目标卡也泛 soft 底（列表 .droppable 同款），
+      // 与边缘插入线一起构成和列表 drop-line 同级的醒目度
+      color: zone != null || (selected && !_reordering)
+          ? p.primarySoft
+          : p.surface,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -109,6 +113,8 @@ extension _BrowseGrid on _BrowseScreenState {
           ),
           padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
           child: Stack(
+            // 插入竖条贴在卡片缘外(-8px)，需要允许出界绘制
+            clipBehavior: Clip.none,
             children: [
               Column(
                 children: [
@@ -172,6 +178,29 @@ extension _BrowseGrid on _BrowseScreenState {
                       zone == DropZone.before ? '← 放到它前面' : '放到它后面 →',
                       style: const TextStyle(
                           fontSize: 10, color: Colors.white, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              // web .drop-before/::after 同款竖向插入条：贴目标卡缘、纵贯全高，
+              // 与列表 drop-line 同级的可视信号
+              if (zone == DropZone.before || zone == DropZone.after)
+                Positioned(
+                  top: 6,
+                  bottom: 6,
+                  left: zone == DropZone.before ? -8 : null,
+                  right: zone == DropZone.after ? -8 : null,
+                  child: Container(
+                    width: 4,
+                    decoration: BoxDecoration(
+                      color: p.primary,
+                      borderRadius: BorderRadius.circular(2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: p.primary.withValues(alpha: 0.35),
+                          blurRadius: 6,
+                          spreadRadius: 2,
+                        ),
+                      ],
                     ),
                   ),
                 ),

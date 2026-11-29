@@ -56,11 +56,10 @@ class DragOrderModel extends ChangeNotifier {
     final dx = (global.dx - left) / w;
     final dy = global.dy - top;
     DropZone zone;
-    if (target.id == othersId) {
-      // 其他书签是服务端管理的固定尾项：拖到它上面任何位置都是移入
-      zone = DropZone.inside;
-    } else if (!grid) {
+    if (!grid) {
       if (target.type == 'folder') {
+        // 文件夹行（含其他书签固定尾项）：上下 25% = 前后插行（拖到其他
+        // 书签上半区 = 插到列表末尾），中间带 = 移入
         if (dy < h * 0.25) {
           zone = DropZone.before;
         } else if (dy > h * 0.75) {
@@ -72,14 +71,18 @@ class DragOrderModel extends ChangeNotifier {
         zone = dy < h / 2 ? DropZone.before : DropZone.after;
       }
     } else {
-      if (dx < 0.25) {
-        zone = DropZone.before;
-      } else if (dx > 0.75) {
-        zone = DropZone.after;
-      } else if (target.type == 'folder') {
+      // web gridDropZone 同款 nearest-edge：四缘最近者胜。文件夹卡只有
+      // 「四缘都离得远（>25%）」才算移入——从上/下缘接近 = before/after
+      // 插行（这也让「拖到其他书签上缘 = 插到列表末尾」可行）。
+      final beforeEdge = math.min(dx, dy);
+      final afterEdge = math.min(1 - dx, 1 - dy);
+      if (target.type == 'folder' &&
+          beforeEdge > 0.25 &&
+          afterEdge > 0.25 &&
+          target.id != othersId) {
         zone = DropZone.inside;
       } else {
-        zone = dx < 0.5 ? DropZone.before : DropZone.after;
+        zone = beforeEdge <= afterEdge ? DropZone.before : DropZone.after;
       }
     }
     if (hoverId != target.id || hoverZone != zone) {
