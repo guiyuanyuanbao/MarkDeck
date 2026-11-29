@@ -235,6 +235,17 @@ SyncPlan planSync(PlanInput input) {
         : true; // null binding = never placed
 
     if (ln == null) {
+      // STRUCTURAL GUARD FIRST: the canonical holder is not user data. A
+      // removal touch on its mirror row (batch delete reaching the root
+      // bucket, or a stray journal) must NEVER plan a server delete — that
+      // would destroy the whole other-bookmarks bucket server-side. The
+      // row simply re-materializes locally below.
+      if (sn.id == input.othersId) {
+        if (serverChanged || localId == null) {
+          chromeOps.add(_createOpFromServerRow(sn));
+        }
+        continue;
+      }
       // the local node is gone. Distinguish WHY:
       //  - touch says the user deleted it locally AND newer than the server
       //    row → push the delete (deletes are LWW too; a server RESTORE

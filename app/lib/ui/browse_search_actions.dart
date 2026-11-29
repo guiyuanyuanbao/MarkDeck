@@ -204,6 +204,11 @@ extension _BrowseActions on _BrowseScreenState {
   String _host(String? url) => urlHost(url) ?? '书签';
 
   void _toggle(String id) {
+    // md-others is the structurally bound canonical holder — a journaled
+    // removal of its mirror row plans a SERVER delete of the holder
+    // (pass-1 removal semantics), which would destroy the bucket. Never
+    // selectable for batch ops.
+    if (id == _app.driver.othersId) return;
     setState(() {
       if (!_selected.remove(id)) _selected.add(id);
       if (_selected.isEmpty) _selecting = false;
