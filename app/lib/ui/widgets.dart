@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../state/app_controller.dart';
 import '../store/database.dart' hide BaseEntry;
+import 'common.dart';
 import 'theme.dart';
 
 /// BookmarkAvatar parity (web/src/components/BookmarkAvatar.vue): favicon
@@ -150,17 +151,19 @@ class _FolderPickerState extends State<_FolderPicker> {
   }
 
   Widget _pickerRow(MdPalette p, IconData icon, String title,
-      {VoidCallback? onTap, bool isCurrent = false}) {
+      {VoidCallback? onTap, bool isCurrent = false, bool folder = false}) {
     return ListTile(
-      leading: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: isCurrent ? p.primary : p.primarySoft,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(icon, size: 18, color: isCurrent ? Colors.white : p.primary),
-      ),
+      leading: folder
+          ? const MdFolderIcon(size: 36)
+          : Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: isCurrent ? p.primary : p.primarySoft,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: isCurrent ? Colors.white : p.primary),
+            ),
       title: Text(title,
           style: TextStyle(
               fontSize: 14,
@@ -243,7 +246,8 @@ class _FolderPickerState extends State<_FolderPicker> {
                       for (final f in folders)
                         if (!widget.excludeIds.contains(f.id))
                           _pickerRow(p, Icons.folder_rounded, f.title,
-                              onTap: () => setState(() => _current = f.id)),
+                              onTap: () => setState(() => _current = f.id),
+                              folder: true),
                       if (folders
                           .where((f) => !widget.excludeIds.contains(f.id))
                           .isEmpty &&

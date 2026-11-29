@@ -14,7 +14,7 @@ extension _BrowseGrid on _BrowseScreenState {
       controller: _reordering ? _reorderScroll : null,
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 110,
-        mainAxisExtent: 116,
+        mainAxisExtent: 124,
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,
       ),
@@ -96,11 +96,14 @@ extension _BrowseGrid on _BrowseScreenState {
                 });
               },
         child: Container(
+          // web .bm-card：默认卡影，选中/落点态浮起（shadow-lg）
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: border,
+            boxShadow:
+                (zone == DropZone.inside || selected || inside) ? p.cardShadowLg : p.cardShadow,
           ),
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+          padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
           child: Stack(
             children: [
               Column(
@@ -109,27 +112,18 @@ extension _BrowseGrid on _BrowseScreenState {
                     height: 44,
                     child: Center(
                       child: isFolder
-                          ? Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: p.primarySoft,
-                                borderRadius: BorderRadius.circular(11),
-                              ),
-                              child: Icon(Icons.folder_rounded,
-                                  size: 22, color: p.primary),
-                            )
+                          ? const MdFolderIcon(size: 40)
                           : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 40),
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
                     n.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w600, color: p.text, height: 1.25),
+                        fontSize: 12.5, fontWeight: FontWeight.w500, color: p.text, height: 1.3),
                   ),
                   const Spacer(),
                   Text(

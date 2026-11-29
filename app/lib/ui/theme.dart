@@ -40,7 +40,51 @@ class MdPalette {
 
   /// Light-on-primary text (white on all four theme primaries).
   Color get onPrimary => Colors.white;
+
+  // ---- net-disk style derived tokens (parity with styles.css) ----
+
+  /// --md-row-hover: list rows tint on hover/press (web uses it instead of
+  /// hard dividers — rows float on the page surface).
+  Color get rowHover => _mix(surface, text, 0.03);
+
+  /// --md-folder-grad: orange folder icon gradient (135deg #f0b95a→#f59e0b).
+  static const folderGradTop = Color(0xFFF0B95A);
+  static const folderGradBottom = Color(0xFFF59E0B);
+
+  /// --md-shadow: 0 1px 2px + 0 2px 10px @ 5% — cards float subtly.
+  List<BoxShadow> get cardShadow => [
+        BoxShadow(
+          color: Color(0x0D181C3A), // rgba(24,28,58,.05)
+          offset: const Offset(0, 1),
+          blurRadius: 2,
+        ),
+        BoxShadow(
+          color: Color(0x0D181C3A),
+          offset: const Offset(0, 2),
+          blurRadius: 10,
+        ),
+      ];
+
+  /// --md-shadow-lg: hover lift / dialogs.
+  List<BoxShadow> get cardShadowLg => [
+        BoxShadow(
+          color: Color(0x1F181C3A), // rgba(24,28,58,.12)
+          offset: const Offset(0, 10),
+          blurRadius: 34,
+        ),
+      ];
+
+  /// --md-batch-text (batch bar copy) — darker primary for AA on soft tint
+  /// (light themes) / lighter primary (dark theme), mixed off the palette.
+  Color get batchText => _mix(primary, bg, 0.28);
 }
+
+Color _mix(Color a, Color b, double t) => Color.fromARGB(
+      (a.a * 255.0).round(),
+      ((a.r + (b.r - a.r) * t) * 255.0).round(),
+      ((a.g + (b.g - a.g) * t) * 255.0).round(),
+      ((a.b + (b.b - a.b) * t) * 255.0).round(),
+    );
 
 // web/src/theme.ts — indigo 靖紫 / teal 青蓝 / dark 暗夜 / amber 琥珀
 const _indigo = MdPalette(

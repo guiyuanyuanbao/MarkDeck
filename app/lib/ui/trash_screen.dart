@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../api/client.dart' show ApiException;
 import '../state/app_controller.dart';
 import 'admin_screen.dart';
+import 'common.dart';
 import 'theme.dart';
 import '../api/sync_api.dart';
 import '../store/database.dart';
@@ -144,16 +145,30 @@ class _TrashScreenState extends State<TrashScreen> {
                           ),
                         )
                       : _trash!.isEmpty
-                          ? Center(child: Text('回收站为空', style: TextStyle(color: p.text3)))
+                          ? const MdEmpty(
+                              icon: Icons.delete_outline,
+                              title: '回收站为空',
+                              hint: '删除的书签会在这里保留，可恢复或彻底删除',
+                            )
                           : RefreshIndicator(
                               onRefresh: _load,
+                              // web TrashView 对齐：圆角行浮在页面底色上
                               child: ListView.builder(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                                 itemCount: _trash!.length,
                                 itemBuilder: (context, i) {
                                   final n = _trash![i];
-                                  return ListTile(
+                                  return Container(
+                                    margin: const EdgeInsets.symmetric(vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: p.surface,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: p.border),
+                                    ),
+                                    child: ListTile(
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                     leading: n.type == 'folder'
-                                        ? Icon(Icons.folder_off_outlined, color: p.text3)
+                                        ? const MdFolderIcon(size: 32, radius: 9)
                                         : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 32),
                                     title: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                                     subtitle: n.type == 'url'
@@ -174,6 +189,7 @@ class _TrashScreenState extends State<TrashScreen> {
                                         ),
                                       ],
                                     ),
+                                    ),
                                   );
                                 },
                               ),
@@ -184,23 +200,26 @@ class _TrashScreenState extends State<TrashScreen> {
 
   Widget _locked(MdPalette p) {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.lock_outline, size: 32, color: p.text3),
-          const SizedBox(height: 10),
-          Text('回收站需要管理员登录',
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.text)),
-          const SizedBox(height: 6),
-          Text('回收站与恢复/彻底删除属于管理功能',
-              style: TextStyle(fontSize: 12, color: p.text3)),
-          const SizedBox(height: 14),
-          FilledButton.icon(
-            onPressed: _loginAndRetry,
-            icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
-            label: const Text('管理员登录'),
-          ),
-        ],
+      child: MdSectionCard(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.lock_outline, size: 32, color: p.text3),
+            const SizedBox(height: 10),
+            Text('回收站需要管理员登录',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.text)),
+            const SizedBox(height: 6),
+            Text('回收站与恢复/彻底删除属于管理功能',
+                style: TextStyle(fontSize: 12, color: p.text3)),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: _loginAndRetry,
+              icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
+              label: const Text('管理员登录'),
+            ),
+          ],
+        ),
       ),
     );
   }

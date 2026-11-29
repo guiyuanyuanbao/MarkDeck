@@ -55,10 +55,10 @@ extension _BrowseList on _BrowseScreenState {
         },
       );
     }
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    // web .bm-row 对齐：无边框行浮在页面底色上（不做 Divider 切割）
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
       itemCount: children.length,
-      separatorBuilder: (_, _) => Divider(height: 1, color: p.border, indent: 56),
       itemBuilder: (context, i) {
         final n = children[i];
         return InkWell(
@@ -86,9 +86,19 @@ extension _BrowseList on _BrowseScreenState {
   Widget _listRowBody(MdPalette p, Node n, {bool reorder = false}) {
     final isFolder = n.type == 'folder';
     final selected = _selected.contains(n.id);
+    // web .bm-row：圆角行 + 透明底，选中着 primarySoft；标签走 bm-tag 胶囊
+    final tags = tagsFromJson(n.tags);
     return Container(
-      color: !reorder && selected ? p.primarySoft : p.surface,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      margin: const EdgeInsets.symmetric(vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: !reorder && selected ? p.primarySoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+            color: !reorder && selected
+                ? _mix2(p.primarySoft, p.primary, 0.35)
+                : Colors.transparent),
+      ),
       child: Row(
         children: [
           SizedBox(
@@ -102,19 +112,10 @@ extension _BrowseList on _BrowseScreenState {
                         visualDensity: VisualDensity.compact,
                       )
                     : (isFolder
-                        ? Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: p.primarySoft,
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            child: Icon(Icons.folder_rounded,
-                                size: 18, color: p.primary),
-                          )
+                        ? const MdFolderIcon(size: 32, radius: 9)
                         : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 32)),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -127,7 +128,7 @@ extension _BrowseList on _BrowseScreenState {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w600,
                               color: p.text)),
                     ),
                     if (n.favorite)
@@ -156,6 +157,39 @@ extension _BrowseList on _BrowseScreenState {
               ],
             ),
           ),
+          if (!reorder && !_selecting && tags.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Flexible(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < tags.length && i < 2; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Container(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: p.primarySoft,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(tags[i],
+                            style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: p.primary)),
+                      ),
+                    ),
+                  if (tags.length > 2)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Text('+${tags.length - 2}',
+                          style: TextStyle(fontSize: 11, color: p.text3)),
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (reorder)
             Icon(Icons.drag_indicator, size: 18, color: p.text3)
           else if (isFolder)
@@ -175,33 +209,21 @@ extension _BrowseList on _BrowseScreenState {
     );
   }
 
+  Color _mix2(Color a, Color b, double t) => Color.fromARGB(
+        (a.a * 255.0).round(),
+        ((a.r + (b.r - a.r) * t) * 255.0).round(),
+        ((a.g + (b.g - a.g) * t) * 255.0).round(),
+        ((a.b + (b.b - a.b) * t) * 255.0).round(),
+      );
+
   Widget _empty(MdPalette p) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: p.primarySoft,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Icon(Icons.bookmark_border, size: 30, color: p.primary),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _folderId == 'root' ? '还没有书签' : '这个文件夹是空的',
-            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.text),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            _folderId == 'root' ? '桌面端与插件中的书签会自动同步到这里' : '点「新书签」添加，或从其它设备同步',
-            style: TextStyle(fontSize: 12, color: p.text3),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
+    // web .md-empty 插画风空态（common.dart MdEmpty）
+    return MdEmpty(
+      icon: Icons.bookmark_border,
+      title: _folderId == 'root' ? '还没有书签' : '这个文件夹是空的',
+      hint: _folderId == 'root'
+          ? '桌面端与插件中的书签会自动同步到这里'
+          : '点「新书签」添加，或从其它设备同步',
     );
   }
 }

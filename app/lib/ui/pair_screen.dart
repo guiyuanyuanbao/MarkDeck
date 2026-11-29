@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_controller.dart';
+import 'common.dart';
+import 'theme.dart';
 
 /// First-run pairing: server URL + 6-digit code from the desktop admin page.
 /// Validation rules mirror extension/src/options.ts (^https?:// + ^\d{6}$).
@@ -49,67 +51,112 @@ class _PairScreenState extends State<PairScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = MdTheme.of(context);
+    // web .login-wrap：primary 径向光晕渐变底 + 悬浮卡片（登录/配对同风格）
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Icon(Icons.sync, size: 56, color: scheme.primary),
-                const SizedBox(height: 12),
-                Text(
-                  'MarkDeck 配对',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '在桌面端管理页 → 设置 → 设备同步\n生成 6 位配对码，填入下方完成配对',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: scheme.outline),
-                ),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: _server,
-                  keyboardType: TextInputType.url,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: '服务器地址',
-                    hintText: 'https://markdeck.example.com',
-                    border: const OutlineInputBorder(),
-                    errorText: _server.text.isEmpty || _serverValid ? null : '需以 http(s):// 开头',
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [p.loginBg1, p.loginBg2],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: p.primary.withValues(alpha: 0.35),
+                            offset: const Offset(0, 2),
+                            blurRadius: 10,
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Image.asset('assets/logo.png', width: 56, height: 56),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _code,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: '配对码',
-                    hintText: '6 位数字',
-                    border: const OutlineInputBorder(),
-                    errorText: _code.text.isEmpty || _codeValid ? null : '6 位数字',
+                  const SizedBox(height: 12),
+                  Text(
+                    'MarkDeck 配对',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.w700, color: p.text),
                   ),
-                ),
-                const SizedBox(height: 16),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(_error!, style: TextStyle(color: scheme.error)),
+                  const SizedBox(height: 6),
+                  Text(
+                    '在桌面端管理页 → 设置 → 设备同步\n生成 6 位配对码，填入下方完成配对',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.text2, fontSize: 13),
                   ),
-                FilledButton(
-                  onPressed: (_busy || !_serverValid || !_codeValid) ? null : _pair,
-                  child: _busy
-                      ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('配对'),
-                ),
-              ],
+                  const SizedBox(height: 24),
+                  MdSectionCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: _server,
+                          keyboardType: TextInputType.url,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            labelText: '服务器地址',
+                            hintText: 'https://markdeck.example.com',
+                            errorText: _server.text.isEmpty || _serverValid
+                                ? null
+                                : '需以 http(s):// 开头',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _code,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            labelText: '配对码',
+                            hintText: '6 位数字',
+                            counterText: '',
+                            errorText:
+                                _code.text.isEmpty || _codeValid ? null : '6 位数字',
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(_error!,
+                                style: TextStyle(color: p.danger, fontSize: 13)),
+                          ),
+                        FilledButton(
+                          onPressed:
+                              (_busy || !_serverValid || !_codeValid) ? null : _pair,
+                          child: _busy
+                              ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Text('配对'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

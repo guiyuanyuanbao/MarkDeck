@@ -5,6 +5,7 @@ import '../api/client.dart' show ApiException;
 import '../core/tags.dart' show tagsFromJson;
 import '../state/app_controller.dart';
 import '../store/database.dart';
+import 'common.dart';
 import 'theme.dart';
 
 /// Tag management: counts, rename (merge = rename onto an existing name),
@@ -34,21 +35,52 @@ class TagsScreen extends StatelessWidget {
               }
             }
             if (counts.isEmpty) {
-              return Center(
-                child: Text('还没有标签', style: TextStyle(color: p.text3)),
+              return const MdEmpty(
+                icon: Icons.label_outline,
+                title: '还没有标签',
+                hint: '在编辑书签或批量打标签后，标签会出现在这里',
               );
             }
             final tags = counts.keys.toList()..sort();
             return ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               itemCount: tags.length,
               itemBuilder: (context, i) {
                 final tag = tags[i];
-                return ListTile(
-                  leading: Icon(Icons.label_outline, color: p.primary),
-                  title: Text(tag),
-                  trailing: Text('${counts[tag]}'),
-                  onTap: () => _rename(context, tag),
-                  onLongPress: () => _confirmDelete(context, tag),
+                return Container(
+                  margin: const EdgeInsets.symmetric(vertical: 2),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    leading: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: p.primarySoft,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(Icons.label_outline, size: 17, color: p.primary),
+                    ),
+                    title: Text(tag),
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: p.primarySoft,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text('${counts[tag]}',
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.primary)),
+                    ),
+                    onTap: () => _rename(context, tag),
+                    onLongPress: () => _confirmDelete(context, tag),
+                  ),
                 );
               },
             );

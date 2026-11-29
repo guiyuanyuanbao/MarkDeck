@@ -164,17 +164,47 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           const MineScreen(),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: [
-          for (final t in _tabs)
-            NavigationDestination(
-              icon: Icon(t.$1),
-              selectedIcon: Icon(t.$2),
-              label: t.$3,
+      // 网盘风底导航：悬浮圆角胶囊条（soft 阴影浮在内容上），去 M3 默认大指示块
+      bottomNavigationBar: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: p.border),
+          boxShadow: p.cardShadow,
+        ),
+        child: SafeArea(
+          top: false,
+          child: NavigationBarTheme(
+            data: NavigationBarThemeData(
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              indicatorColor: p.primarySoft,
+              elevation: 0,
+              height: 62,
+              labelTextStyle: const WidgetStatePropertyAll(
+                TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+              iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+                    color: states.contains(WidgetState.selected)
+                        ? p.primary
+                        : p.text3,
+                  )),
             ),
-        ],
+            child: NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: (i) => setState(() => _tab = i),
+              destinations: [
+                for (final t in _tabs)
+                  NavigationDestination(
+                    icon: Icon(t.$1),
+                    selectedIcon: Icon(t.$2, color: p.primary),
+                    label: t.$3,
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

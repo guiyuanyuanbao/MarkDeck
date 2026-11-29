@@ -36,6 +36,7 @@ class MineScreen extends StatelessWidget {
               color: p.surface,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: p.border),
+              boxShadow: p.cardShadow,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -218,6 +219,7 @@ class MineScreen extends StatelessWidget {
         color: p.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: p.border),
+        boxShadow: p.cardShadow,
       ),
       child: ListTile(
         leading: Container(
@@ -254,6 +256,7 @@ class MineScreen extends StatelessWidget {
         color: p.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: p.border),
+        boxShadow: p.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

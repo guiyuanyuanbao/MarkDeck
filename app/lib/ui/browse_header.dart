@@ -7,6 +7,7 @@ part of 'browse_screen.dart';
 // extension 让本文件的成员仍挂在 _BrowseScreenState 上。
 extension _BrowseHeader on _BrowseScreenState {
   // ---- header block (breadcrumbs + title + toolbar) ----
+  // web .crumbs 对齐：无边框文字面包屑（hover/active 才有着色），更轻。
 
   Widget _head(MdPalette p, List<Node> rows, int count) {
     // refresh title cache from the full row set
@@ -22,50 +23,42 @@ extension _BrowseHeader on _BrowseScreenState {
         children: [
           // breadcrumbs — only past the root; at root the title below says
           // the same thing and the duplicate line reads as a bug.
-          // 胶囊式路径：与整体 pill/卡片风格一致，点击目标大、层级清晰。
-          if (crumbs.length > 1)
+          if (crumbs.length > 1) ...[
             SizedBox(
-              height: 34,
+              height: 30,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
                   for (var i = 0; i < crumbs.length; i++) ...[
                     if (i > 0)
-                      Icon(Icons.chevron_right, size: 13, color: p.text3),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: Icon(Icons.chevron_right,
+                            size: 12, color: p.text3),
+                      ),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: Material(
-                        color: i == crumbs.length - 1 ? p.primarySoft : p.bg,
-                        borderRadius: BorderRadius.circular(999),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: i == crumbs.length - 1
-                              ? null
-                              : () => setState(() {
-                                    _folderId = crumbs[i].$1;
-                                    _exitSelect();
-                                  }),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 5),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                  color: i == crumbs.length - 1
-                                      ? p.primary
-                                      : p.border),
-                            ),
-                            child: Text(
-                              crumbs[i].$2,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: i == crumbs.length - 1
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: i == crumbs.length - 1
-                                    ? p.primary
-                                    : p.text2,
-                              ),
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: i == crumbs.length - 1
+                            ? null
+                            : () => setState(() {
+                                  _folderId = crumbs[i].$1;
+                                  _exitSelect();
+                                }),
+                        child: Padding(
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Text(
+                            crumbs[i].$2,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: i == crumbs.length - 1
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: i == crumbs.length - 1
+                                  ? p.text
+                                  : p.text2,
                             ),
                           ),
                         ),
@@ -75,7 +68,8 @@ extension _BrowseHeader on _BrowseScreenState {
                 ],
               ),
             ),
-          if (crumbs.length > 1) const SizedBox(height: 8),
+            const SizedBox(height: 6),
+          ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -87,8 +81,12 @@ extension _BrowseHeader on _BrowseScreenState {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 20, fontWeight: FontWeight.w700, color: p.text)),
-                    Text('$count 项', style: TextStyle(fontSize: 12, color: p.text3)),
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            color: p.text)),
+                    Text('$count 项',
+                        style: TextStyle(fontSize: 12.5, color: p.text3)),
                   ],
                 ),
               ),
@@ -107,7 +105,7 @@ extension _BrowseHeader on _BrowseScreenState {
                               _searching = false;
                             }
                           })),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               _iconBtn(
                 p,
                 _tagFilter.isEmpty ? Icons.label_outline : Icons.label,
@@ -115,7 +113,7 @@ extension _BrowseHeader on _BrowseScreenState {
                 active: _tagFilter.isNotEmpty,
                 onTap: _reordering ? null : () => _pickTag(rows),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               _iconBtn(
                 p,
                 _view == _ViewMode.grid ? Icons.view_list_outlined : Icons.grid_view,
@@ -125,7 +123,7 @@ extension _BrowseHeader on _BrowseScreenState {
                     : () => setState(
                         () => _view = _view == _ViewMode.grid ? _ViewMode.list : _ViewMode.grid),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               _iconBtn(p, Icons.swap_vert, _reordering ? '退出排序' : '拖动排序',
                   active: _reordering, onTap: () => _toggleReorder(rows)),
             ],
@@ -160,10 +158,29 @@ extension _BrowseHeader on _BrowseScreenState {
             Wrap(
               spacing: 6,
               children: [
-                Chip(
-                  label: Text(_tagFilter),
-                  onDeleted: () => setState(() => _tagFilter = ''),
-                  deleteIcon: const Icon(Icons.close, size: 16),
+                // web .bm-tag 胶囊：soft 底 + primary 字，删除钮内联
+                Container(
+                  padding: const EdgeInsets.only(left: 12),
+                  decoration: BoxDecoration(
+                    color: p.primarySoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_tagFilter,
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.primary)),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close, size: 14),
+                        color: p.primary,
+                        onPressed: () => setState(() => _tagFilter = ''),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
