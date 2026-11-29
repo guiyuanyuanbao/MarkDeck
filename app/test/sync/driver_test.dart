@@ -19,18 +19,24 @@ class FakeSyncApi extends SyncApi {
   String othersId = 'md-others';
 
   @override
-  Future<SyncTree> tree() async => SyncTree(
+  Future<SyncTree> tree() async =>
+      treeOverride != null ? treeOverride!() : SyncTree(
         head: head,
         othersId: othersId,
         nodes: nextTree,
       );
 
+  Future<SyncTree> Function()? treeOverride;
+
   @override
   Future<ApplyResult> apply(List<Map<String, dynamic>> ops) async {
+    if (applyOverride != null) return applyOverride!(ops);
     appliedBatches.add(ops);
     head += ops.length;
     return ApplyResult(results: const [], head: head);
   }
+
+  Future<ApplyResult> Function(List<Map<String, dynamic>>)? applyOverride;
 }
 
 class _FakeClient extends ApiClient {}
@@ -191,5 +197,56 @@ void main() {
     final back = n.toJson();
     expect(back['id'], 'x1');
     expect(back['position'], 1.5);
+  });
+
+  test('a touch journaled MID-reconcile survives the cycle and pushes next round', () async {
+    // seed: two rows bound in base
+    api.nextTree = [
+      ServerBookmark(
+          id: 'b1', parentId: '', type: 'url', title: 'Base', url: 'https://x', position: 1, revision: 5, updatedAt: 1000),
+      ServerBookmark(
+          id: 'b2', parentId: '', type: 'url', title: 'Other', url: 'https://y', position: 2, revision: 6, updatedAt: 1000),
+      ServerBookmark(
+          id: 'md-others', parentId: '', type: 'folder', title: '其他书签', position: 9999, revision: 7, updatedAt: 1000),
+    ];
+    await driver.reconcile('seed');
+
+    // a pending edit on b2 so the racy cycle has a real apply roundtrip
+    await (db.update(db.nodes)..where((n) => n.id.equals('b2')))
+        .write(NodesCompanion(title: const Value('Pending b2')));
+    await driver.journalTouch('b2', title: 'Pending b2');
+
+    // wrap apply(): the reconcile has by then loaded touches and planned;
+    // the user edit journals DURING the network roundtrip — exactly the
+    // race a slow apply creates.
+    var injected = false;
+    api.applyOverride = (ops) async {
+      if (!injected) {
+        injected = true;
+        await (db.update(db.nodes)..where((n) => n.id.equals('b1')))
+            .write(NodesCompanion(title: const Value('Mid-flight edit')));
+        await driver.journalTouch('b1', title: 'Mid-flight edit');
+      }
+      api.appliedBatches.add(ops);
+      api.head += ops.length;
+      return ApplyResult(results: const [], head: api.head);
+    };
+
+    await driver.reconcile('racy');
+    api.applyOverride = null;
+    // the mid-flight touch must still be in the journal (NOT blanket-deleted)
+    final survivors = await db.select(db.touches).get();
+    expect(survivors.map((r) => r.id), contains('b1'),
+        reason: 'a touch written after _loadTouch must survive the cycle');
+
+    // and the next reconcile pushes the user edit (not an absorb-to-server)
+    api.appliedBatches.clear();
+    await driver.reconcile('replay');
+    final titles = [
+      for (final batch in api.appliedBatches)
+        for (final op in batch)
+          if (op['id'] == 'b1') op['title'],
+    ];
+    expect(titles, contains('Mid-flight edit'));
   });
 }

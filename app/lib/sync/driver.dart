@@ -305,7 +305,17 @@ class SyncDriver {
 
     // 3. both sides succeeded → advance base and clear consumed touches
     await _advanceBase(plan, tree.head);
-    await db.delete(db.touches).go();
+    // Clear ONLY the touches this plan actually saw. A journalTouch that
+    // lands mid-cycle (user edit while the reconcile is in flight) arrives
+    // after _loadTouch() snapshotted — a blanket delete would destroy its
+    // LWW voucher and the next plan would absorb the server state over the
+    // user's edit (silent revert). Rows planned removed keep their tombstone
+    // entry too (removed rows aren't in the mirror to re-diff; the entry
+    // dies with the next full pass-2 consume).
+    final loadedTouchIds = touch.keys.toList();
+    if (loadedTouchIds.isNotEmpty) {
+      await (db.delete(db.touches)..where((t) => t.id.isIn(loadedTouchIds))).go();
+    }
 
     _setStatus(SyncStatus.online);
     lastSuccessAt = DateTime.now();
