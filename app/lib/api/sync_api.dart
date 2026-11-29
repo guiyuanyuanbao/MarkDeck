@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:web_socket_channel/io.dart';
 
 import 'client.dart';
 
@@ -41,15 +41,22 @@ class SyncApi {
     return (head: ((j['head'] as num?) ?? 0).toInt(), nodes: ((j['nodes'] as num?) ?? 0).toInt());
   }
 
-  /// Connect the revision WebSocket: wss?://host/api/ws?token=...
-  /// Server pushes {"t":"rev","rev":N}; client pings every 20s.
+  /// Connect the revision WebSocket: wss?://host/api/ws. The device token
+  /// rides the Authorization header on the upgrade request — a long-lived
+  /// bearer credential must not land in server/proxy access logs the way a
+  /// query parameter does. (The extension keeps ?token= because browser WS
+  /// cannot send headers; the server accepts both.)
   Stream<int> revisions() {
     final base = _client.baseUrl;
     final wsScheme = base.startsWith('https') ? 'wss' : 'ws';
     final httpBase = base.replaceFirst(RegExp('^https?'), wsScheme);
     final token = _client.deviceToken;
-    final uri = Uri.parse('$httpBase/api/ws${token != null ? '?token=$token' : ''}');
-    final channel = WebSocketChannel.connect(uri);
+    final uri = Uri.parse('$httpBase/api/ws');
+    final channel = IOWebSocketChannel.connect(
+      uri,
+      headers: {if (token != null) 'Authorization': 'Bearer $token'},
+      pingInterval: const Duration(seconds: 20),
+    );
     final controller = StreamController<int>.broadcast();
     StreamSubscription? sub;
     sub = channel.stream.listen(
