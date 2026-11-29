@@ -184,95 +184,104 @@ Future<void> commitMoveInto(
 }
 
 /// 拖动时的浮起预览：列表行式（同构宽行）或网格卡片式（与所拖视图同形）。
-/// 锚点用 [centerLiftDragAnchor]：幽灵中心对指尖并垂直上抬，指尖下方
-/// 保持透明，落点目标与指示不被幽灵遮住。
+///
+/// 锚点策略保持零锚点（指尖=feedback 左上角），这样 DragTarget.onMove 的
+/// details.offset 恒等于指尖全局坐标——DragOrderModel.track 的分区几何依赖
+/// 这一点。视觉上的「居中+上抬」由内部 Transform.translate 完成：渲染位置
+/// 与 hit-test 位置解耦，指尖下方的目标卡片和落点指示全程不被遮住。
 Widget dragFeedback(BuildContext context, MdPalette p, Node n, {bool grid = false}) {
   if (!grid) {
     final width = math.min(MediaQuery.of(context).size.width - 24, 420.0);
-    return Material(
-      elevation: 6,
-      borderRadius: BorderRadius.circular(12),
-      color: p.surface,
-      child: Container(
-        width: width,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: p.primary, width: 1.5),
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 32,
-              child: n.type == 'folder'
-                  ? const MdFolderIcon(size: 32, radius: 9)
-                  : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 32),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(n.title,
+    return Transform.translate(
+      offset: Offset(-width / 2, -40),
+      child: Material(
+        elevation: 6,
+        borderRadius: BorderRadius.circular(12),
+        color: p.surface,
+        child: Container(
+          width: width,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.primary, width: 1.5),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 32,
+                child: n.type == 'folder'
+                    ? const MdFolderIcon(size: 32, radius: 9)
+                    : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 32),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(n.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text)),
+                    Text(
+                      n.type == 'folder' ? '文件夹' : (urlHost(n.url) ?? '书签'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text)),
-                  Text(
-                    n.type == 'folder' ? '文件夹' : (urlHost(n.url) ?? '书签'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: p.text3),
-                  ),
-                ],
+                      style: TextStyle(fontSize: 12, color: p.text3),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Icon(Icons.drag_indicator, size: 18, color: p.text3),
-          ],
+              Icon(Icons.drag_indicator, size: 18, color: p.text3),
+            ],
+          ),
         ),
       ),
     );
   }
-  return Transform.scale(
-    scale: 1.08,
-    child: Material(
-      elevation: 8,
-      color: p.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: p.primary, width: 1.5),
-      ),
-      shadowColor: Colors.black45,
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: 110,
-        height: 116,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
-          child: Column(
-            children: [
-              SizedBox(
-                height: 44,
-                child: Center(
-                  child: n.type == 'folder'
-                      ? Icon(Icons.folder_rounded, size: 40, color: p.primary)
-                      : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 40),
+  return Transform.translate(
+    offset: const Offset(-55, -114),
+    child: Transform.scale(
+      scale: 1.08,
+      child: Material(
+        elevation: 8,
+        color: p.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: p.primary, width: 1.5),
+        ),
+        shadowColor: Colors.black45,
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: 110,
+          height: 116,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 44,
+                  child: Center(
+                    child: n.type == 'folder'
+                        ? Icon(Icons.folder_rounded, size: 40, color: p.primary)
+                        : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 40),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Text(n.title,
-                  maxLines: 2,
+                const SizedBox(height: 6),
+                Text(n.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700, color: p.text, height: 1.25)),
+                const Spacer(),
+                Text(
+                  n.type == 'folder' ? '文件夹' : _hostOf(n.url),
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w700, color: p.text, height: 1.25)),
-              const Spacer(),
-              Text(
-                n.type == 'folder' ? '文件夹' : _hostOf(n.url),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10, color: p.text3),
-              ),
-            ],
+                  style: TextStyle(fontSize: 10, color: p.text3),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -297,32 +306,28 @@ Widget dropLine(MdPalette p, {bool vertical = false}) {
       color: p.primary,
     );
   }
-  // web .drop-line：2px primary 线 + 左端 8px 圆点（起点可读性）
-  return Container(
+  // web .drop-line：2px primary 线 + 左端 8px 圆点。圆点用 Stack Clip.none 出界
+  // 绘制——负 margin 会触发 Container 的 isNonNegative 断言（实机红屏）。
+  return SizedBox(
     height: 2.5,
-    margin: const EdgeInsets.symmetric(horizontal: 12),
-    color: p.primary,
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        width: 8,
-        height: 8,
-        margin: const EdgeInsets.only(left: -4),
-        decoration: BoxDecoration(color: p.primary, shape: BoxShape.circle),
-      ),
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(left: 12, right: 12, top: 0, bottom: 0, child: ColoredBox(color: p.primary)),
+        Positioned(
+          left: 8,
+          top: -3,
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: p.primary, shape: BoxShape.circle),
+          ),
+        ),
+      ],
     ),
   );
 }
 
-/// 自定义拖拽锚点：幽灵中心对指尖、整体垂直上抬 [lift]px。
-/// pointerDragAnchorStrategy 会让幽灵从指尖向右下铺开，恰好盖住
-/// 指尖下的落点目标与插入指示——中心上抬后两者全程可见。
-DragAnchorStrategy centerLiftDragAnchor({double lift = 48}) {
-  return (draggable, context, position) {
-    final child = context.findRenderObject() as RenderBox;
-    return Offset(
-      child.size.width / 2,
-      child.size.height / 2 + lift,
-    );
-  };
-}
+/// 自定义拖拽锚点已移除：保持框架默认（指尖=feedback 左上角），
+/// hit-test/落点分区用的 details.offset 才恒等于指尖坐标；视觉居中
+/// 由 dragFeedback 内部的 Transform.translate 完成。

@@ -36,7 +36,6 @@ extension _BrowseList on _BrowseScreenState {
                       key: _drag.keyFor(n.id),
                       child: LongPressDraggable<String>(
                         data: n.id,
-                        dragAnchorStrategy: centerLiftDragAnchor(lift: 40),
                         onDragStarted: () => _drag.start(n.id),
                         onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
                         onDragEnd: (_) => _drag.end(),
