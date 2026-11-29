@@ -132,6 +132,8 @@ class SyncDriver {
   }
 
   /// Start WS listening + the 1-minute fallback poll (extension md-poll).
+  /// Idempotent: repeated calls (boot, resume-after-pause) cancel the old
+  /// poll/socket first so timers never stack.
   void start() {
     _connectWs();
     _poll?.cancel();
@@ -153,21 +155,24 @@ class SyncDriver {
     _ws?.cancel();
     try {
       _ws = api.revisions().listen(
-        (_) => _schedule('ws-rev'),
+        (_) {
+          _wsAttempts = 0; // a live frame proves the connection is healthy
+          _schedule('ws-rev');
+        },
         onError: (_) {
           _setStatus(SyncStatus.disconnected);
-          _reconnectLater();
+          _reconnectLater(_wsAttempts++);
         },
         onDone: () {
           if (status != SyncStatus.unconfigured) {
             _setStatus(SyncStatus.disconnected);
-            _reconnectLater();
+            _reconnectLater(_wsAttempts++);
           }
         },
       );
     } catch (e) {
       _setStatus(SyncStatus.disconnected, error: '$e');
-      _reconnectLater();
+      _reconnectLater(_wsAttempts++);
     }
   }
 
@@ -177,6 +182,11 @@ class SyncDriver {
       if (status != SyncStatus.unconfigured) _connectWs();
     });
   }
+
+  /// Track consecutive WS failures so the backoff actually escalates
+  /// across retries (fixed attempt=0 forever meant a dead server was
+  /// re-probed every ~0.75-1.25s, hammering both ends).
+  int _wsAttempts = 0;
 
   /// Debounced reconcile (WS rev bursts collapse into one run).
   void _schedule(String reason) {

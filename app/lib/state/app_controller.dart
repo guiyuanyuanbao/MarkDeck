@@ -242,9 +242,12 @@ class AppController extends ChangeNotifier {
   // ---- lifecycle ----
 
   void onAppResume() {
-    if (paired) {
-      driver.reconcile('resume');
-    }
+    if (!paired) return;
+    // onAppPause stopped the driver (WS + poll); resume must restart them,
+    // not just reconcile once — otherwise real-time updates die until the
+    // next cold start while the chip still shows the stale 已同步 state.
+    _driver?.start();
+    _driver?.reconcile('resume');
   }
 
   void onAppPause() {
