@@ -123,3 +123,15 @@ LWW 裁决与内容 op 完全一致（同秒 tie 走 observedRevision 规则）�
 2. 插件 options 页：探测 `GET /api/auth/state` → `POST /api/pair`（服务器地址+配对码+设备名）。
 3. 服务端发设备令牌；插件首次全量拉取导入，然后进入常规对账循环。
 4. **重配对必清 `md_base`**：旧 base 描述的是旧设备令牌下的世界。
+
+## 已知边界（跨端一致，勿单端修复）
+
+**父桶 `reordered` touch 会被 `_localDiffers` 视为父行内容变更**：任一
+journaled touch（含 reorder-of-children 对父节点的标记）都使
+`localDiffers` 返回 true（TS `reconcile.ts:754` 与 Dart `engine_helpers.dart`
+逐字同语义）。当远端在同一 LWW 秒内重命名了该文件夹时，两处引擎都会把
+本地（陈旧的）标题当 both-changed 分支的胜者推回服务端——远端重命名被
+回滚一次（下一次对账因 base 已更新而收敛到本地值，改动不会永远丢，但
+远端那一笔更新被覆盖）。修复必须同时改 TS/Dart 两个引擎并重录
+differential fixtures，禁止单端改动破坏 byte-equal 契约。
+（2026-11-30 APP 端专项检查记录；未修，属跨端协调项。）
