@@ -12,7 +12,8 @@ extension _BrowseList on _BrowseScreenState {
     if (_reordering) {
       return ListView.builder(
         controller: _reorderScroll,
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        // 与普通模式同水平内边距：排序行不再顶到屏幕两缘
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
         itemCount: children.length,
         itemBuilder: (context, i) {
           final n = children[i];
@@ -90,6 +91,8 @@ extension _BrowseList on _BrowseScreenState {
     final selected = _selected.contains(n.id);
     // web .bm-row：圆角行 + 透明底，选中着 primarySoft；排序拖到文件夹
     // 中心带（inside）= .droppable：soft 底 + primary 描边，副标题提示移入
+    // 列几何固定（web .bm-tags 固定列的手机版）：[36 图标][弹性标题/URL]
+    // [112 右对齐标签列][24 尾槽]——所有行共享列位置，长标签省略不撑行。
     final tags = tagsFromJson(n.tags);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 1),
@@ -108,20 +111,19 @@ extension _BrowseList on _BrowseScreenState {
             width: inside ? 1.5 : 1),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SizedBox(
             width: 36,
-            child: reorder
-                ? Icon(Icons.drag_indicator, size: 18, color: p.text3)
-                : _selecting
-                    ? Checkbox(
-                        value: selected,
-                        onChanged: (_) => _toggle(n.id),
-                        visualDensity: VisualDensity.compact,
-                      )
-                    : (isFolder
-                        ? const MdFolderIcon(size: 32, radius: 9)
-                        : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 32)),
+            child: _selecting && !reorder
+                ? Checkbox(
+                    value: selected,
+                    onChanged: (_) => _toggle(n.id),
+                    visualDensity: VisualDensity.compact,
+                  )
+                : (isFolder
+                    ? const MdFolderIcon(size: 32, radius: 9)
+                    : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 32)),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -177,55 +179,82 @@ extension _BrowseList on _BrowseScreenState {
               ],
             ),
           ),
-          if (!reorder && !_selecting && tags.isNotEmpty) ...[
-            const SizedBox(width: 8),
+          // 固定标签列：排序/选择模式下让位（隐藏），否则 2 枚胶囊 + 溢出数
+          if (!reorder && !_selecting && tags.isNotEmpty)
+            _tagCluster(p, tags)
+          else if (!reorder && !_selecting)
+            const SizedBox(width: 60),
+          _trailingSlot(p, n, isFolder: isFolder, reorder: reorder),
+        ],
+      ),
+    );
+  }
+
+  /// 固定 112px 右对齐标签列：最多 2 枚 bm-tag 胶囊 + 「+N」，
+  /// 每枚强制单行省略——长标签不再换行撑高整行。
+  Widget _tagCluster(MdPalette p, List<String> tags) {
+    return SizedBox(
+      width: 112,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          for (var i = 0; i < tags.length && i < 2; i++)
             Flexible(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < tags.length && i < 2; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Container(
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: p.primarySoft,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(tags[i],
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: p.primary)),
-                      ),
-                    ),
-                  if (tags.length > 2)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Text('+${tags.length - 2}',
-                          style: TextStyle(fontSize: 11, color: p.text3)),
-                    ),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: p.primarySoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(tags[i],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: p.primary)),
+                ),
               ),
             ),
-          ],
-          if (reorder)
-            Icon(Icons.drag_indicator, size: 18, color: p.text3)
-          else if (isFolder)
-            Icon(Icons.chevron_right, size: 18, color: p.text3)
-          else if (!_selecting)
-            PopupMenuButton<String>(
-              icon: Icon(Icons.more_vert, size: 18, color: p.text3),
-              onSelected: (v) => _rowAction(v, n),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'open', child: Text('打开')),
-                PopupMenuItem(value: 'edit', child: Text('编辑')),
-                PopupMenuItem(value: 'delete', child: Text('删除')),
-              ],
+          if (tags.length > 2)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Text('+${tags.length - 2}',
+                  style: TextStyle(fontSize: 11, color: p.text3)),
             ),
         ],
       ),
+    );
+  }
+
+  /// 24px 尾槽：排序=拖动把手（唯一一处）；文件夹=chevron；其余=行菜单。
+  Widget _trailingSlot(MdPalette p, Node n, {required bool isFolder, required bool reorder}) {
+    if (reorder) {
+      return SizedBox(
+        width: 24,
+        child: Icon(Icons.drag_indicator, size: 18, color: p.text3),
+      );
+    }
+    if (_selecting) {
+      return const SizedBox(width: 24);
+    }
+    if (isFolder) {
+      return SizedBox(
+        width: 24,
+        child: Icon(Icons.chevron_right, size: 18, color: p.text3),
+      );
+    }
+    return PopupMenuButton<String>(
+      icon: Icon(Icons.more_vert, size: 18, color: p.text3),
+      onSelected: (v) => _rowAction(v, n),
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: 'open', child: Text('打开')),
+        PopupMenuItem(value: 'edit', child: Text('编辑')),
+        PopupMenuItem(value: 'delete', child: Text('删除')),
+      ],
     );
   }
 

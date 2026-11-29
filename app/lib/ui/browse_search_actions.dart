@@ -76,75 +76,82 @@ extension _BrowseActions on _BrowseScreenState {
       return Center(child: Text('没有匹配的书签', style: TextStyle(color: p.text3)));
     }
     final byId = {for (final r in rows) r.id: r};
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    // 主列表同语言：圆角浮行（hover 底），不做 Divider 切割
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
       itemCount: res.length,
-      separatorBuilder: (_, _) => Divider(height: 1, color: p.border, indent: 56),
       itemBuilder: (context, i) {
         final r = res[i];
-        return InkWell(
-          onTap: () {
-            if (r.type == 'folder') {
-              setState(() {
-                _folderId = r.id;
-                _searchDebounce?.cancel();
-                _query.clear();
-                _searchResults = null;
-                _searchOpen = false;
-              });
-            } else {
-              _open(r.url);
-            }
-          },
-          child: Container(
-            color: p.surface,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 36,
-                  child: r.type == 'folder'
-                      ? Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: p.primarySoft,
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child:
-                              Icon(Icons.folder_rounded, size: 18, color: p.primary),
-                        )
-                      : BookmarkAvatar(url: r.url ?? '', title: r.title, size: 32),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(r.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: p.text)),
-                      if (r.type != 'folder')
-                        Text(r.url ?? '',
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 1),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              if (r.type == 'folder') {
+                setState(() {
+                  _folderId = r.id;
+                  _searchDebounce?.cancel();
+                  _query.clear();
+                  _searchResults = null;
+                  _searchOpen = false;
+                });
+              } else {
+                _open(r.url);
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 36,
+                    child: r.type == 'folder'
+                        ? Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: p.primarySoft,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child:
+                                Icon(Icons.folder_rounded, size: 18, color: p.primary),
+                          )
+                        : BookmarkAvatar(url: r.url ?? '', title: r.title, size: 32),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(r.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: p.text3)),
-                      Text(
-                        r.type == 'folder' ? '文件夹 · 点击进入' : _pathOf(r.parentId, byId),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: p.text3),
-                      ),
-                    ],
+                            style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: p.text)),
+                        if (r.type != 'folder')
+                          Text(r.url ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: p.text3)),
+                        Text(
+                          r.type == 'folder' ? '文件夹 · 点击进入' : _pathOf(r.parentId, byId),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: p.text3),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                if (r.type != 'folder')
-                  Icon(Icons.open_in_new, size: 16, color: p.text3),
-              ],
+                  if (r.type != 'folder')
+                    Icon(Icons.open_in_new, size: 16, color: p.text3),
+                ],
+              ),
             ),
           ),
         );
@@ -220,26 +227,65 @@ extension _BrowseActions on _BrowseScreenState {
     final tags = counts.keys.toList()..sort();
     final chosen = await showModalBottomSheet<String>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.clear_all),
-              title: const Text('全部标签'),
-              onTap: () => Navigator.pop(ctx, ''),
+      builder: (ctx) {
+        final pc = MdTheme.of(ctx);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('按标签筛选',
+                    style: TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.w700, color: pc.text)),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    // 「全部」= 清除筛选；其余按计数排序铺开
+                    _tagChip(ctx, pc, '全部', null, null),
+                    for (final t in tags) _tagChip(ctx, pc, t, counts[t], t),
+                  ],
+                ),
+              ],
             ),
-            for (final t in tags)
-              ListTile(
-                leading: const Icon(Icons.label_outline),
-                title: Text('$t (${counts[t]})'),
-                onTap: () => Navigator.pop(ctx, t),
-              ),
+          ),
+        );
+      },
+    );
+    if (chosen != null) setState(() => _tagFilter = chosen);
+  }
+
+  /// 筛选弹层选项胶囊：bm-tag 同款 soft 底胶囊 + 计数徽标
+  Widget _tagChip(BuildContext ctx, MdPalette p, String label, int? count, String? value) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: () => Navigator.pop(ctx, value ?? ''),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: p.primarySoft,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label,
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: p.primary)),
+            if (count != null) ...[
+              const SizedBox(width: 5),
+              Text('$count',
+                  style: TextStyle(fontSize: 11.5, color: p.batchText)),
+            ],
           ],
         ),
       ),
     );
-    if (chosen != null) setState(() => _tagFilter = chosen);
   }
 
   Future<void> _batchDelete() async {
