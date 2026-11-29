@@ -199,6 +199,51 @@ void main() {
     expect(back['position'], 1.5);
   });
 
+  test('lastRejects captures LWW losses reported as {win:false} without error', () async {
+    // server rows arrive AFTER base (remote edit) so the local journal push
+    // loses LWW server-side; the fake apply reports the loss exactly like
+    // the real server: win:false, error omitted (batch.go omitempty).
+    api.nextTree = [
+      ServerBookmark(
+          id: 'b1', parentId: '', type: 'url', title: 'Base', url: 'https://x', position: 1, revision: 5, updatedAt: 1000),
+      ServerBookmark(
+          id: 'md-others', parentId: '', type: 'folder', title: '其他书签', position: 9999, revision: 6, updatedAt: 1000),
+    ];
+    await driver.reconcile('seed');
+
+    // local edit journaled; the server tree moves ahead to judge LWW
+    api.treeOverride = () async => SyncTree(
+          head: 50,
+          othersId: 'md-others',
+          nodes: [
+            ServerBookmark(
+                id: 'b1', parentId: '', type: 'url', title: 'ServerWins', url: 'https://x', position: 1, revision: 9, updatedAt: 9999),
+            ServerBookmark(
+                id: 'md-others', parentId: '', type: 'folder', title: '其他书签', position: 9999, revision: 6, updatedAt: 1000),
+          ],
+        );
+    await (db.update(db.nodes)..where((n) => n.id.equals('b1')))
+        .write(NodesCompanion(title: const Value('LocalChange')));
+    await driver.journalTouch('b1', title: 'LocalChange');
+
+    api.applyOverride = (ops) async {
+      api.appliedBatches.add(ops);
+      api.head += ops.length;
+      return ApplyResult(
+        results: [
+          BatchResult(id: 'b1', win: false, error: null, state: null),
+        ],
+        head: api.head,
+      );
+    };
+    await driver.reconcile('lww-loss');
+    api.treeOverride = null;
+    api.applyOverride = null;
+
+    expect(driver.lastRejects, contains('b1'),
+        reason: 'an LWW loss ({win:false, error omitted}) must surface, not silently vanish');
+  });
+
   test('a touch journaled MID-reconcile survives the cycle and pushes next round', () async {
     // seed: two rows bound in base
     api.nextTree = [

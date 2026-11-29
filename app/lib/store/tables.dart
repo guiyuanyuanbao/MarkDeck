@@ -55,7 +55,8 @@ class Touches extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-// Key-value meta: head, othersId, serverUrl, deviceId, status, schemaVersion.
+// Key-value meta: head, others_id. Identity lives in secure storage, not
+// the db (an exported mirror file must not carry the device token world).
 class MetaEntries extends Table {
   TextColumn get k => text()();
   TextColumn get v => text()();

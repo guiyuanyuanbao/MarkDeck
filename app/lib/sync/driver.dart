@@ -160,10 +160,16 @@ class SyncDriver {
           _schedule('ws-rev');
         },
         onError: (_) {
+          // a revoked token must not be masked as a network outage (and
+          // must not keep re-authenticating every backoff tick)
+          if (status == SyncStatus.unauthorized) return;
           _setStatus(SyncStatus.disconnected);
           _reconnectLater(_wsAttempts++);
         },
         onDone: () {
+          // extension parity (background.ts): never downgrade unauthorized
+          // to disconnected, never keep retrying a dead token
+          if (status == SyncStatus.unauthorized) return;
           if (status != SyncStatus.unconfigured) {
             _setStatus(SyncStatus.disconnected);
             _reconnectLater(_wsAttempts++);
@@ -171,8 +177,10 @@ class SyncDriver {
         },
       );
     } catch (e) {
-      _setStatus(SyncStatus.disconnected, error: '$e');
-      _reconnectLater(_wsAttempts++);
+      if (status != SyncStatus.unauthorized) {
+        _setStatus(SyncStatus.disconnected, error: '$e');
+        _reconnectLater(_wsAttempts++);
+      }
     }
   }
 
@@ -230,12 +238,11 @@ class SyncDriver {
 
   /// The reconcile cycle. Re-entrant calls coalesce (single-flight + rerun).
   Future<void> reconcile(String reason) async {
-    if (status == SyncStatus.unconfigured) {
-      // first run: no status yet — the pairing flow sets the token before
-      // the first reconcile; a 401 during it flips unauthorized
-      _setStatus(SyncStatus.online);
-    } else if (!status.canSync) {
-      return;
+    if (!status.canSync) {
+      // unconfigured: enter the cycle optimistically — a 401 mid-cycle flips
+      // unauthorized, any other failure flips disconnected. Every other
+      // non-syncable state (unauthorized) stays blocked.
+      if (status != SyncStatus.unconfigured) return;
     }
     if (_running) {
       _again = true;
@@ -244,8 +251,11 @@ class SyncDriver {
     _running = true;
     try {
       await _once(reason);
-      if (_again) {
-        _again = false;
+      // capture-and-clear: a request arriving during the coalesced rerun
+      // must arm the NEXT rerun, not be swallowed by this one
+      final rerun = _again;
+      _again = false;
+      if (rerun) {
         await _once('coalesced');
       }
       onSynced?.call();
@@ -284,13 +294,19 @@ class SyncDriver {
 
     // 1. push server ops first — the server's LWW judges each one
     lastRejects = const [];
+    List<Map<String, dynamic>> opBatch = const [];
+    ApplyResult? result;
     if (plan.serverOps.isNotEmpty) {
-      final result = await api.apply([for (final o in plan.serverOps) o.toJson(deviceId)]);
+      opBatch = [for (final o in plan.serverOps) o.toJson(deviceId)];
+      result = await api.apply(opBatch);
       // per-op rejection is normal LWW loss, but silently swallowing it
-      // turns "drag did nothing" into a mystery: surface the ids
+      // turns "drag did nothing" into a mystery: surface the ids. The
+      // server reports LWW losses as {win:false} with error OMITTED
+      // (batch.go win:false branches carry no error) — filtering on
+      // error != null missed every real loss and kept only hard failures.
       lastRejects = [
         for (final r in result.results)
-          if (!r.win && r.error != null) r.id,
+          if (!r.win) r.id,
       ];
     }
 
@@ -304,7 +320,12 @@ class SyncDriver {
     await _syncServerTags(tree.nodes);
 
     // 3. both sides succeeded → advance base and clear consumed touches
-    await _advanceBase(plan, tree.head);
+    // head: prefer the apply response's post-apply head (the extension's
+    // `newHead ?? data.head`); tree.head alone would lag by the number of
+    // ops this very batch applied.
+    final newHead =
+        (result != null && result.head > tree.head) ? result.head : tree.head;
+    await _advanceBase(plan, newHead);
     // Clear ONLY the touches this plan actually saw. A journalTouch that
     // lands mid-cycle (user edit while the reconcile is in flight) arrives
     // after _loadTouch() snapshotted — a blanket delete would destroy its
@@ -431,10 +452,16 @@ class SyncDriver {
   /// carries a pending tag push are skipped this cycle; if that push loses
   /// LWW server-side, the next cycle (touches cleared) adopts the server's
   /// answer here.
+  ///
+  /// Same treatment for note/favorite: server-only fields in the engine
+  /// contract, mirrored down driver-side whenever the row has no pending
+  /// touch at all (any pending touch means this device may be mid-edit on
+  /// the row; adopting server values then could clobber it).
   Future<void> _syncServerTags(List<ServerBookmark> nodes) async {
     if (nodes.isEmpty) return;
     final touches = await db.select(db.touches).get();
     final pendingTag = {for (final t in touches) if (t.tags != null) t.id};
+    final pendingAny = {for (final t in touches) t.id};
     final rows = {for (final r in await db.allNodes()) r.id: r};
     // server id -> mirror row id. Rows the app created locally keep their
     // UI-minted mirror id while the engine pushes them under a minted
@@ -445,25 +472,39 @@ class SyncDriver {
         b.serverId: b.localId ?? b.serverId,
     };
     for (final n in nodes) {
-      if (pendingTag.contains(n.id)) continue; // our own push wins this cycle
-      final row = rows[binding[n.id] ?? n.id];
+      final rowId = binding[n.id] ?? n.id;
+      final row = rows[rowId];
       if (row == null) continue; // not placed yet (pending pass-3 create)
-      List<String> cur;
-      try {
-        cur = (jsonDecode(row.tags) as List).cast<String>();
-      } on FormatException {
-        cur = const [];
+      if (!pendingTag.contains(n.id)) {
+        List<String> cur;
+        try {
+          cur = (jsonDecode(row.tags) as List).cast<String>();
+        } on FormatException {
+          cur = const [];
+        }
+        final srv = n.tags;
+        var same = cur.length == srv.length;
+        for (var i = 0; same && i < srv.length; i++) {
+          if (cur[i] != srv[i]) same = false;
+        }
+        if (!same) {
+          // write through the MIRROR id (row.id), not the server id: for
+          // app-created rows the mirror row keeps its UI-minted id
+          await (db.update(db.nodes)..where((r) => r.id.equals(row.id)))
+              .write(NodesCompanion(tags: Value(jsonEncode(srv))));
+        }
       }
-      final srv = n.tags;
-      var same = cur.length == srv.length;
-      for (var i = 0; same && i < srv.length; i++) {
-        if (cur[i] != srv[i]) same = false;
-      }
-      if (!same) {
-        // write through the MIRROR id (row.id), not the server id: for
-        // app-created rows the mirror row keeps its UI-minted id
-        await (db.update(db.nodes)..where((r) => r.id.equals(row.id)))
-            .write(NodesCompanion(tags: Value(jsonEncode(srv))));
+      if (!pendingAny.contains(n.id)) {
+        final noteDirty = row.note != n.note;
+        final favDirty = row.favorite != n.favorite;
+        if (noteDirty || favDirty) {
+          await (db.update(db.nodes)..where((r) => r.id.equals(row.id))).write(
+            NodesCompanion(
+              note: noteDirty ? Value(n.note) : const Value.absent(),
+              favorite: favDirty ? Value(n.favorite) : const Value.absent(),
+            ),
+          );
+        }
       }
     }
   }

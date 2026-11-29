@@ -128,6 +128,25 @@ class _EditSheetState extends State<_EditSheet> {
           // reconcile's server-tags patch restores the server set (LWW-safe)
         }
       }
+      // note/favorite are SERVER-ONLY fields in the engine contract (the
+      // chrome.bookmarks surface has neither, and update ops drop them) —
+      // they must ride the direct PUT path like tag clears, or the server
+      // never learns about them and the next reconcile's server-fields
+      // patch would revert the user's toggle.
+      final noteChanged = _note.text.trim() != (e.note);
+      final favChanged = _favorite != e.favorite;
+      if (noteChanged || favChanged) {
+        try {
+          await controller.client.put('/api/bookmarks/${e.id}', body: {
+            if (noteChanged) 'note': _note.text.trim(),
+            if (favChanged) 'favorite': _favorite,
+          });
+        } catch (_) {
+          // offline: server-fields patch skips untouched rows this cycle;
+          // the local values stand until the user edits again or the server
+          // broadcasts its own change.
+        }
+      }
       await controller.driver.journalTouch(
         e.id,
         title: title,
