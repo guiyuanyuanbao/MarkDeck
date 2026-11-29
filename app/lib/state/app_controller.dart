@@ -36,6 +36,10 @@ class AppController extends ChangeNotifier {
   String? syncError;
   String themeId = ThemeId.indigo;
 
+  /// Set when boot() failed (corrupt db, storage failure): the root widget
+  /// renders a fatal screen instead of an infinite spinner.
+  Object? bootError;
+
   /// Bumped after every successful sync reconcile — views that read
   /// server-side data outside the mirror (trash) listen to it to refetch.
   int _dataEpoch = 0;
@@ -51,25 +55,33 @@ class AppController extends ChangeNotifier {
 
   Future<void> boot() async {
     if (booted) return;
-    final url = await _identity.read(key: _kServer);
-    final token = await _identity.read(key: _kToken);
-    final devId = await _identity.read(key: _kDeviceId);
-    final storedTheme = await _identity.read(key: _kTheme);
-    if (storedTheme != null && themes.containsKey(storedTheme)) {
-      themeId = storedTheme;
-    }
+    try {
+      final url = await _identity.read(key: _kServer);
+      final token = await _identity.read(key: _kToken);
+      final devId = await _identity.read(key: _kDeviceId);
+      final storedTheme = await _identity.read(key: _kTheme);
+      if (storedTheme != null && themes.containsKey(storedTheme)) {
+        themeId = storedTheme;
+      }
 
-    _db = AppDatabase.open(await AppDatabase.defaultPath());
+      _db = AppDatabase.open(await AppDatabase.defaultPath());
 
-    if (url != null && token != null && devId != null) {
-      _configure(url: url, token: token, devId: devId);
-      paired = true;
+      if (url != null && token != null && devId != null) {
+        _configure(url: url, token: token, devId: devId);
+        paired = true;
+      }
+      await _restoreAdminSession();
+    } catch (e, st) {
+      // a boot failure must not brick the UI on the boot spinner: surface
+      // a fatal screen (the first reconcile would fail anyway, but a corrupt
+      // db keeps every screen dead while the spinner hides it)
+      bootError = e;
+      debugPrint('MD-ERR boot failed: $e\n$st');
     }
-    await _restoreAdminSession();
     booted = true;
     notifyListeners();
 
-    if (paired) {
+    if (paired && bootError == null) {
       await driver.reconcile('boot');
     }
   }
@@ -151,6 +163,10 @@ class AppController extends ChangeNotifier {
     final normalized = server.endsWith('/')
         ? server.substring(0, server.length - 1)
         : server;
+    // clearAll first: configure() with no token KEEPS the previous server's
+    // bearer — the probe below would leak it to the new server, and a failed
+    // pair would leave the client pointing at the new URL with the old token
+    _client.clearAll();
     _client.configure(baseUrl: normalized);
     await _client.authState(); // probe (throws on bad URL / server down)
     final r = await _client.pair(code: code, deviceName: deviceName);

@@ -59,6 +59,11 @@ class _BrowseScreenState extends State<BrowseScreen> {
   List<ServerBookmark>? _searchResults;
   String? _searchError;
 
+  // Captured once while the element is live: dispose() must not do ancestor
+  // lookups (element is defunct by the time State.dispose runs).
+  late final AppController _app = context.read<AppController>();
+  AppDatabase get _db => _app.db;
+
   bool get _searchActive =>
       _searchOpen && _query.text.trim().isNotEmpty;
 
@@ -107,13 +112,14 @@ class _BrowseScreenState extends State<BrowseScreen> {
     super.dispose();
   }
 
-  AppController get _app => context.read<AppController>();
-  AppDatabase get _db => _app.db;
-
   @override
   Widget build(BuildContext context) {
     final p = MdTheme.of(context);
-    _checkRejects();
+    // post-frame: showSnackBar during build trips the framework's
+    // build-phase debug trap (scaffold.dart's dedicated assert)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkRejects();
+    });
     // Bare tab page (no Scaffold of its own): the shell provides the bottom
     // nav, this SafeArea keeps the header clear of the status bar. PopScope
     // lets the SYSTEM back gesture/button exit in-page modes (排序/选择)

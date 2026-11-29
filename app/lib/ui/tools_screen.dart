@@ -9,8 +9,15 @@ import 'theme.dart';
 /// snapshots, HTML import, HTML/JSON export — all via the admin-session
 /// channel (the paired token would also be accepted server-side, but the
 /// app keeps destructive maintenance on the admin plane).
-class ToolsScreen extends StatelessWidget {
+class ToolsScreen extends StatefulWidget {
   const ToolsScreen({super.key});
+
+  @override
+  State<ToolsScreen> createState() => _ToolsScreenState();
+}
+
+class _ToolsScreenState extends State<ToolsScreen> {
+  bool _scanning = false;
 
   @override
   Widget build(BuildContext context) {
@@ -22,10 +29,15 @@ class ToolsScreen extends StatelessWidget {
         children: [
           const _SectionTitle('维护'),
           ListTile(
-            leading: Icon(Icons.link_off, color: p.primary),
+            leading: _scanning
+                ? const SizedBox(
+                    width: 20, height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(Icons.link_off, color: p.primary),
             title: const Text('死链检测'),
             subtitle: const Text('扫描全部书签，区分真死链与反爬拦截'),
-            onTap: () => _deadLinks(context, app),
+            // re-entry guard: double-tap used to run two 120s poll loops
+            onTap: _scanning ? null : () => _deadLinks(context, app),
           ),
           ListTile(
             leading: Icon(Icons.merge_type, color: p.primary),
@@ -63,16 +75,14 @@ class ToolsScreen extends StatelessWidget {
     );
   }
 
-  void _toast(BuildContext context, String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-  }
 
   String _err(Object e) => e is ApiException && e.isAuth
       ? '管理员登录已过期，请到「我的」重新登录'
       : '$e';
 
   Future<void> _deadLinks(BuildContext context, AppController app) async {
-    _toast(context, '开始扫描…');
+    setState(() => _scanning = true);
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await app.client.post('/api/tools/deadlinks/scan', admin: true);
       // poll until done then fetch results
@@ -85,11 +95,11 @@ class ToolsScreen extends StatelessWidget {
       final r = await app.client.get('/api/tools/deadlinks', admin: true) as Map<String, dynamic>;
       final dead = (r['dead'] as List? ?? []).length;
       final blocked = (r['blocked'] as List? ?? []).length;
-      if (context.mounted) {
-        _toast(context, '扫描完成：真死链 $dead，反爬拦截 $blocked');
-      }
+      messenger.showSnackBar(SnackBar(content: Text('扫描完成：真死链 $dead，反爬拦截 $blocked')));
     } catch (e) {
-      if (context.mounted) _toast(context, '扫描失败：${_err(e)}');
+      messenger.showSnackBar(SnackBar(content: Text('扫描失败：${_err(e)}')));
+    } finally {
+      if (mounted) setState(() => _scanning = false);
     }
   }
 
@@ -140,10 +150,18 @@ class ToolsScreen extends StatelessWidget {
                           title: Text('${s['createdAt'] ?? s['id']}'),
                           trailing: TextButton(
                             onPressed: () async {
-                              await app.client.post('/api/snapshots/${s['id']}/restore',
-                                  admin: true);
-                              if (ctx.mounted) Navigator.pop(ctx);
-                              await app.driver.reconcile('snapshot-restore');
+                              try {
+                                await app.client.post(
+                                    '/api/snapshots/${s['id']}/restore',
+                                    admin: true);
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                await app.driver.reconcile('snapshot-restore');
+                                messenger.showSnackBar(
+                                    const SnackBar(content: Text('快照已恢复')));
+                              } catch (e) {
+                                messenger.showSnackBar(SnackBar(
+                                    content: Text('恢复失败：${_err(e)}')));
+                              }
                             },
                             child: const Text('恢复'),
                           ),
@@ -154,9 +172,14 @@ class ToolsScreen extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () async {
-                await app.client.post('/api/snapshots', admin: true);
-                if (ctx.mounted) Navigator.pop(ctx);
-                messenger.showSnackBar(const SnackBar(content: Text('快照已创建')));
+                try {
+                  await app.client.post('/api/snapshots', admin: true);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  messenger.showSnackBar(const SnackBar(content: Text('快照已创建')));
+                } catch (e) {
+                  messenger.showSnackBar(
+                      SnackBar(content: Text('创建失败：${_err(e)}')));
+                }
               },
               child: const Text('创建快照'),
             ),

@@ -204,9 +204,13 @@ Future<void> commitMoveInto(
   final serverParent =
       targetFolderId == 'root' ? '' : targetFolderId;
   // 目标桶现有成员（按 position, createdAt = 显示序）：被拖项插到最前，
-  // 其余成员依次后移，整桶重写 1..n
+  // 其余成员依次后移，整桶重写 1..n。md-others 持有行是固定尾项——
+  // 位置由服务端管理，重编号不得触碰（root 桶移入时尤其会被扫进来）。
   final siblings = rows
-      .where((r) => r.parentId == serverParent && r.id != draggedId)
+      .where((r) =>
+          r.parentId == serverParent &&
+          r.id != draggedId &&
+          r.id != driver.othersId)
       .toList()
         ..sort((a, b) {
           final c = a.position.compareTo(b.position);

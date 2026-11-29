@@ -244,8 +244,13 @@ extension _BrowseActions on _BrowseScreenState {
         await commitMoveInto(_db, _app.driver, rows, n.id, target);
         _snack('已移入「${_titleOf(rows, serverParent)}」');
       case 'delete':
-        await _app.driver.journalTouch(n.id, removed: true);
-        await (_db.delete(_db.nodes)..where((r) => r.id.equals(n.id))).go();
+        // same cascade rule as _batchDelete: a folder row must take its
+        // subtree or pending child creates orphan permanently
+        final doomed = withDescendants(await _db.allNodes(), {n.id});
+        for (final id in doomed) {
+          await _app.driver.journalTouch(id, removed: true);
+        }
+        await (_db.delete(_db.nodes)..where((r) => r.id.isIn(doomed))).go();
     }
   }
 
@@ -333,11 +338,17 @@ extension _BrowseActions on _BrowseScreenState {
   }
 
   Future<void> _batchDelete() async {
-    final ids = _selected.toList();
-    for (final id in ids) {
+    // Deleting a folder must take its whole subtree: a folder-only mirror
+    // delete orphans not-yet-synced children — their pending creates then
+    // resolve no ancestor in pass 3 (the parent row is gone) and are skipped
+    // forever while the touch clear erases their journal. Cascade-delete the
+    // mirror rows and journal each, so every row carries its own removal
+    // voucher and the server cascade has nothing left to reclaim.
+    final doomed = withDescendants(await _db.allNodes(), _selected);
+    for (final id in doomed) {
       await _app.driver.journalTouch(id, removed: true);
     }
-    await (_db.delete(_db.nodes)..where((r) => r.id.isIn(ids))).go();
+    await (_db.delete(_db.nodes)..where((r) => r.id.isIn(doomed))).go();
     _exitSelect();
   }
 
@@ -347,8 +358,13 @@ extension _BrowseActions on _BrowseScreenState {
     final serverParent = target == 'root' ? '' : target;
     // web batch move 语义 = 落到目标桶头部：被选项按所选顺序占据 1..n，
     // 原有成员整体后移，整桶重编号。旧桶不重写（sweep 只对齐 rank）。
+    // md-others 持有行位置由服务端管理，重编号不得触碰。
+    final othersId = _app.driver.othersId;
     final sibs = await (_db.select(_db.nodes)
-          ..where((r) => r.parentId.equals(serverParent) & r.id.isNotIn(_selected)))
+          ..where((r) =>
+              r.parentId.equals(serverParent) &
+              r.id.isNotIn(_selected) &
+              r.id.isNotIn([othersId])))
         .get()
       ..sort((a, b) {
         final c = a.position.compareTo(b.position);

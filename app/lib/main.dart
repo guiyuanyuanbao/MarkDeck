@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show exit;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
@@ -39,6 +40,38 @@ class MarkDeckApp extends StatelessWidget {
       create: (_) => AppController()..boot(),
       child: Consumer<AppController>(
         builder: (context, app, _) {
+          if (app.booted && app.bootError != null) {
+            // fatal: db/storage failure at boot — a retryable fatal screen
+            // instead of an infinite spinner with no diagnosis
+            return MaterialApp(
+              title: 'MarkDeck',
+              home: Scaffold(
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline, size: 40),
+                        const SizedBox(height: 12),
+                        const Text('启动失败',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        Text('${app.bootError}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: () => exit(0), // user relaunches the app
+                          child: const Text('关闭应用'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
           final palette = themes[app.themeId]!.$2;
           return MdTheme(
             palette: palette,
@@ -83,6 +116,9 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tab = 0;
   StreamSubscription<String>? _shareSub;
+  // Captured while live: dispose() removes a listener via this field and
+  // must not do ancestor lookups on a defunct element.
+  late final AppController _app = context.read<AppController>();
 
   static const _method = MethodChannel('markdeck/share');
 
@@ -100,26 +136,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _listenShares();
     // 标签页点标签 → 切到书签 Tab 并筛选（消费在 BrowseScreen）
-    context.read<AppController>().tagFilterRequest.addListener(_onTagFilterRequest);
+    _app.tagFilterRequest.addListener(_onTagFilterRequest);
   }
 
   void _onTagFilterRequest() {
-    final app = context.read<AppController>();
-    if (app.tagFilterRequest.value == null) return;
+    if (_app.tagFilterRequest.value == null) return;
     setState(() => _tab = 0);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    context.read<AppController>().tagFilterRequest.removeListener(_onTagFilterRequest);
+    _app.tagFilterRequest.removeListener(_onTagFilterRequest);
     _shareSub?.cancel();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final app = context.read<AppController>();
+    final app = _app;
     switch (state) {
       case AppLifecycleState.resumed:
         app.onAppResume();

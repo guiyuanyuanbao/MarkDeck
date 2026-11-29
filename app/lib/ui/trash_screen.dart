@@ -34,7 +34,9 @@ class _TrashScreenState extends State<TrashScreen> {
   bool _authRequired = false;
   String? _error;
 
-  AppController get _app => context.read<AppController>();
+  // Captured once while live: dispose() removes a listener via this field
+  // and must not do ancestor lookups on a defunct element.
+  late final AppController _app = context.read<AppController>();
 
   @override
   void initState() {
@@ -82,6 +84,7 @@ class _TrashScreenState extends State<TrashScreen> {
     });
     try {
       final j = await _app.client.get('/api/trash', admin: true) as Map<String, dynamic>;
+      if (!mounted) return; // teardown (unpair/hot restart) during the fetch
       final nodes = (j['nodes'] as List? ?? [])
           .map((n) => ServerBookmark.fromJson(n as Map<String, dynamic>))
           .toList();
@@ -105,6 +108,7 @@ class _TrashScreenState extends State<TrashScreen> {
               ),
           ]);
     } on ApiException catch (e) {
+      if (!mounted) return;
       if (e.isAuth) await _app.logoutAdmin(notify: false);
       if (mounted) {
         setState(() {
