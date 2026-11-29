@@ -35,7 +35,7 @@ extension _BrowseList on _BrowseScreenState {
                       key: _drag.keyFor(n.id),
                       child: LongPressDraggable<String>(
                         data: n.id,
-                        dragAnchorStrategy: pointerDragAnchorStrategy,
+                        dragAnchorStrategy: centerLiftDragAnchor(lift: 40),
                         onDragStarted: () => _drag.start(n.id),
                         onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
                         onDragEnd: (_) => _drag.end(),
@@ -43,7 +43,9 @@ extension _BrowseList on _BrowseScreenState {
                         feedback: dragFeedback(context, p, n),
                         childWhenDragging:
                             Opacity(opacity: 0.3, child: _listRowBody(p, n, reorder: true)),
-                        child: _listRowBody(p, n, reorder: true),
+                        child: _listRowBody(p, n, reorder: true,
+                            inside: _drag.hoverId == n.id &&
+                                _drag.hoverZone == DropZone.inside),
                       ),
                     ),
                   ),
@@ -83,21 +85,27 @@ extension _BrowseList on _BrowseScreenState {
     );
   }
 
-  Widget _listRowBody(MdPalette p, Node n, {bool reorder = false}) {
+  Widget _listRowBody(MdPalette p, Node n, {bool reorder = false, bool inside = false}) {
     final isFolder = n.type == 'folder';
     final selected = _selected.contains(n.id);
-    // web .bm-row：圆角行 + 透明底，选中着 primarySoft；标签走 bm-tag 胶囊
+    // web .bm-row：圆角行 + 透明底，选中着 primarySoft；排序拖到文件夹
+    // 中心带（inside）= .droppable：soft 底 + primary 描边，副标题提示移入
     final tags = tagsFromJson(n.tags);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 1),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: !reorder && selected ? p.primarySoft : Colors.transparent,
+        color: inside
+            ? p.primarySoft
+            : (!reorder && selected ? p.primarySoft : Colors.transparent),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-            color: !reorder && selected
-                ? _mix2(p.primarySoft, p.primary, 0.35)
-                : Colors.transparent),
+            color: inside
+                ? p.primary
+                : !reorder && selected
+                    ? _mix2(p.primarySoft, p.primary, 0.35)
+                    : Colors.transparent,
+            width: inside ? 1.5 : 1),
       ),
       child: Row(
         children: [
@@ -145,10 +153,22 @@ extension _BrowseList on _BrowseScreenState {
                   ],
                 ),
                 if (isFolder)
-                  Text(reorder ? '文件夹 · 松手移入' : '文件夹',
+                  Text(
+                      inside
+                          ? '松手移入此文件夹'
+                          : reorder
+                              ? '文件夹 · 松手移入'
+                              : '文件夹',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                           fontSize: 12,
-                          color: reorder ? p.primary : p.text3))
+                          fontWeight: inside ? FontWeight.w700 : FontWeight.w400,
+                          color: inside
+                              ? p.primary
+                              : reorder
+                                  ? p.primary
+                                  : p.text3))
                 else
                   Text(n.url ?? '',
                       maxLines: 1,

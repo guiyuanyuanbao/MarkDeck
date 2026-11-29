@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 
+import '../core/urls.dart';
 import '../state/app_controller.dart';
 import '../store/database.dart';
+import 'common.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -181,36 +183,51 @@ Future<void> commitMoveInto(
   await app.driver.journalTouch(draggedId);
 }
 
-/// 拖动时的浮起预览：列表行式（宽条）或网格卡片式（与所拖视图同形）
+/// 拖动时的浮起预览：列表行式（同构宽行）或网格卡片式（与所拖视图同形）。
+/// 锚点用 [centerLiftDragAnchor]：幽灵中心对指尖并垂直上抬，指尖下方
+/// 保持透明，落点目标与指示不被幽灵遮住。
 Widget dragFeedback(BuildContext context, MdPalette p, Node n, {bool grid = false}) {
   if (!grid) {
-    final width = math.min(MediaQuery.of(context).size.width - 48, 360.0);
+    final width = math.min(MediaQuery.of(context).size.width - 24, 420.0);
     return Material(
       elevation: 6,
       borderRadius: BorderRadius.circular(12),
       color: p.surface,
-      child: SizedBox(
+      child: Container(
         width: width,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 32,
-                child: n.type == 'folder'
-                    ? Icon(Icons.folder_rounded, size: 20, color: p.primary)
-                    : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 28),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(n.title,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: p.primary, width: 1.5),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 32,
+              child: n.type == 'folder'
+                  ? const MdFolderIcon(size: 32, radius: 9)
+                  : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 32),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(n.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text)),
+                  Text(
+                    n.type == 'folder' ? '文件夹' : (urlHost(n.url) ?? '书签'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text)),
+                    style: TextStyle(fontSize: 12, color: p.text3),
+                  ),
+                ],
               ),
-              const Icon(Icons.drag_indicator, size: 18, color: Colors.grey),
-            ],
-          ),
+            ),
+            Icon(Icons.drag_indicator, size: 18, color: p.text3),
+          ],
         ),
       ),
     );
@@ -221,6 +238,11 @@ Widget dragFeedback(BuildContext context, MdPalette p, Node n, {bool grid = fals
       elevation: 8,
       borderRadius: BorderRadius.circular(14),
       color: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: p.primary, width: 1.5),
+      ),
+      shadowColor: Colors.black45,
       child: SizedBox(
         width: 110,
         height: 116,
@@ -275,9 +297,32 @@ Widget dropLine(MdPalette p, {bool vertical = false}) {
       color: p.primary,
     );
   }
+  // web .drop-line：2px primary 线 + 左端 8px 圆点（起点可读性）
   return Container(
     height: 2.5,
     margin: const EdgeInsets.symmetric(horizontal: 12),
     color: p.primary,
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        width: 8,
+        height: 8,
+        margin: const EdgeInsets.only(left: -4),
+        decoration: BoxDecoration(color: p.primary, shape: BoxShape.circle),
+      ),
+    ),
   );
+}
+
+/// 自定义拖拽锚点：幽灵中心对指尖、整体垂直上抬 [lift]px。
+/// pointerDragAnchorStrategy 会让幽灵从指尖向右下铺开，恰好盖住
+/// 指尖下的落点目标与插入指示——中心上抬后两者全程可见。
+DragAnchorStrategy centerLiftDragAnchor({double lift = 48}) {
+  return (draggable, context, position) {
+    final child = context.findRenderObject() as RenderBox;
+    return Offset(
+      child.size.width / 2,
+      child.size.height / 2 + lift,
+    );
+  };
 }

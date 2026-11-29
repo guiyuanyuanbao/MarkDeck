@@ -35,12 +35,12 @@ extension _BrowseGrid on _BrowseScreenState {
               key: _drag.keyFor(n.id),
               child: LongPressDraggable<String>(
                 data: n.id,
-                dragAnchorStrategy: pointerDragAnchorStrategy,
+                dragAnchorStrategy: centerLiftDragAnchor(lift: 56),
                 onDragStarted: () => _drag.start(n.id),
                 onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
                 onDragEnd: (_) => _drag.end(),
                 onDraggableCanceled: (_, _) => _drag.end(),
-                feedback: dragFeedback(context, p, n),
+                feedback: dragFeedback(context, p, n, grid: true),
                 childWhenDragging: Opacity(opacity: 0.3, child: card),
                 child: card,
               ),
@@ -167,7 +167,7 @@ extension _BrowseGrid on _BrowseScreenState {
                     child: Text(
                       zone == DropZone.before ? '← 放到它前面' : '放到它后面 →',
                       style: const TextStyle(
-                          fontSize: 9, color: Colors.white, fontWeight: FontWeight.w700),
+                          fontSize: 10, color: Colors.white, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
