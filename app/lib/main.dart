@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,16 @@ import 'ui/trash_screen.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.dark);
+  // Release builds have no console: route framework + async errors into
+  // logcat (tagged) so field diagnosis is possible without a crash SDK.
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    debugPrint('MD-ERR: ${details.exceptionAsString()}');
+  };
+  PlatformDispatcher.instance.onError = (e, stack) {
+    debugPrint('MD-ERR-ASYNC: $e\n$stack');
+    return true; // handled: keep the isolate alive
+  };
   runApp(const MarkDeckApp());
 }
 

@@ -97,7 +97,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
     if (ok != true) return;
     try {
-      await _app.client.delete('/api/devices/$id');
+      await _app.client.delete('/api/devices/$id', admin: true);
+    } on ApiException catch (e) {
+      if (e.isAuth) {
+        await _app.logoutAdmin(notify: false);
+        if (mounted) setState(() => _authRequired = true);
+      } else if (mounted) {
+        _toast('吊销失败：${e.message}');
+      }
+      return;
     } catch (e) {
       if (mounted) _toast('吊销失败：$e');
       return;

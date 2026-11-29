@@ -124,8 +124,10 @@ class MineScreen extends StatelessWidget {
           const SizedBox(height: 8),
           _entry(p, Icons.refresh, '强制重新同步', '清除本地快照并从服务器重新比对', () async {
             final messenger = ScaffoldMessenger.of(context);
-            await app.forceResync();
-            messenger.showSnackBar(const SnackBar(content: Text('重新同步完成')));
+            final ok = await app.forceResync();
+            messenger.showSnackBar(SnackBar(
+              content: Text(ok ? '重新同步完成' : '重新同步失败：${app.syncError ?? app.syncStatus.label}'),
+            ));
           }),
           const SizedBox(height: 16),
           // ---- danger zone ----

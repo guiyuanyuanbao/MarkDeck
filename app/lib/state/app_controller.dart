@@ -175,15 +175,35 @@ class AppController extends ChangeNotifier {
   }
 
   /// Unpair (settings: leave the sync set locally).
+  ///
+  /// Keys are deleted individually then VERIFIED — flutter_secure_storage
+  /// deleteAll is unreliable on some Android/emulator keystore combos, and a
+  /// silently surviving md_token would auto-repair the app back to a
+  /// possibly-revoked device on next boot.
   Future<void> unpair() async {
-    final theme = themeId; // deleteAll wipes the theme key too — keep it
+    final theme = themeId; // kept across the wipe (theme survives unpair)
     _driver?.stop();
     await _statusSub?.cancel();
-    await _identity.deleteAll();
+    for (final key in [_kServer, _kToken, _kDeviceId, _kAdminCookie, _kAdminCsrf]) {
+      await _identity.delete(key: key);
+    }
+    // read back: a failed delete (keystore churn) is retried once, then left
+    // visible via paired=false — stale keys without a driver cannot sync.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var clean = true;
+      for (final key in [_kServer, _kToken, _kDeviceId, _kAdminCookie, _kAdminCsrf]) {
+        if (await _identity.read(key: key) != null) clean = false;
+      }
+      if (clean) break;
+      for (final key in [_kServer, _kToken, _kDeviceId, _kAdminCookie, _kAdminCsrf]) {
+        await _identity.delete(key: key);
+      }
+    }
     if (_db != null) await _resetLocal();
     _client.clearAll();
     _driver = null;
     paired = false;
+    adminLoggedIn = false;
     syncStatus = SyncStatus.unconfigured;
     serverUrl = null;
     deviceId = null;
@@ -193,12 +213,15 @@ class AppController extends ChangeNotifier {
   }
 
   /// Manual resync (settings button): clear base, keep touch — the engine
-  /// re-adopts everything from the server tree.
-  Future<void> forceResync() async {
-    if (!paired) return;
+  /// re-adopts everything from the server tree. Returns whether the follow-up
+  /// reconcile actually succeeded (the driver reports failure through status,
+  /// not exceptions), so the UI can report failure honestly.
+  Future<bool> forceResync() async {
+    if (!paired) return false;
     await db.delete(db.baseEntries).go();
     await db.setMetaInt('head', 0);
     await driver.reconcile('force-resync');
+    return driver.status == SyncStatus.online;
   }
 
   /// Switch the visual theme (靖紫/青蓝/暗夜/琥珀) and persist it.

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device-to-device transfer + cloud backup exclusions (API 31+).
+     The bookmark mirror (markdeck.db) is server-backed plaintext — it does
+     not belong in backups. flutter_secure_storage data (Keystore-wrapped
+     prefs) cannot be decrypted after a restore (master key never leaves the
+     device), and with resetOnError its loss would silently unpair the app;
+     excluding it makes identity state explicit rather than corrupted. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="app_support/markdeck.db" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" path="FlutterSecureStorage" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="app_support/markdeck.db" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" path="FlutterSecureStorage" />
+    </device-transfer>
+</data-extraction-rules>
