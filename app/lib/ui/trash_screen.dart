@@ -154,41 +154,38 @@ class _TrashScreenState extends State<TrashScreen> {
                               onRefresh: _load,
                               // web TrashView 对齐：圆角行浮在页面底色上
                               child: ListView.builder(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                // 主列表同语言：无边框圆角浮行浮在页面底色上
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                                 itemCount: _trash!.length,
                                 itemBuilder: (context, i) {
                                   final n = _trash![i];
-                                  return Container(
-                                    margin: const EdgeInsets.symmetric(vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: p.surface,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: p.border),
-                                    ),
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 1),
                                     child: ListTile(
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                    leading: n.type == 'folder'
-                                        ? const MdFolderIcon(size: 32, radius: 9)
-                                        : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 32),
-                                    title: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                    subtitle: n.type == 'url'
-                                        ? Text(n.url ?? '', maxLines: 1, overflow: TextOverflow.ellipsis)
-                                        : null,
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          icon: const Icon(Icons.restore),
-                                          tooltip: '恢复',
-                                          onPressed: () => _restore(n),
-                                        ),
-                                        IconButton(
-                                          icon: Icon(Icons.delete_forever, color: p.danger),
-                                          tooltip: '彻底删除',
-                                          onPressed: () => _purge(n),
-                                        ),
-                                      ],
-                                    ),
+                                      hoverColor: p.rowHover,
+                                      leading: n.type == 'folder'
+                                          ? const MdFolderIcon(size: 32, radius: 9)
+                                          : BookmarkAvatar(url: n.url ?? '', title: n.title, size: 32),
+                                      title: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                      subtitle: n.type == 'url'
+                                          ? Text(n.url ?? '', maxLines: 1, overflow: TextOverflow.ellipsis)
+                                          : null,
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            icon: const Icon(Icons.restore),
+                                            tooltip: '恢复',
+                                            onPressed: () => _restore(n),
+                                          ),
+                                          IconButton(
+                                            icon: Icon(Icons.delete_forever, color: p.danger),
+                                            tooltip: '彻底删除',
+                                            onPressed: () => _purge(n),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   );
                                 },

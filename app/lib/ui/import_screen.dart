@@ -54,6 +54,7 @@ class _ImportScreenState extends State<ImportScreen> {
         color: p.surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: p.border),
+        boxShadow: p.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -216,9 +217,10 @@ class _ImportScreenState extends State<ImportScreen> {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: p.bg,
+          color: p.surface,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: p.border),
+          boxShadow: p.cardShadow,
         ),
         child: Row(
           children: [

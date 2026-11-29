@@ -13,7 +13,7 @@ extension _BrowseGrid on _BrowseScreenState {
       padding: const EdgeInsets.all(16),
       controller: _reordering ? _reorderScroll : null,
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 110,
+        maxCrossAxisExtent: 120,
         mainAxisExtent: 124,
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,

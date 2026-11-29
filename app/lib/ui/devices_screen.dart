@@ -126,6 +126,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
               color: p.surface,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: p.border),
+              boxShadow: p.cardShadow,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -187,6 +188,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 color: p.surface,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: p.border),
+                boxShadow: p.cardShadow,
               ),
               child: Column(
                 children: [
@@ -246,6 +248,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         color: p.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: p.border),
+        boxShadow: p.cardShadow,
       ),
       child: Row(
         children: [
