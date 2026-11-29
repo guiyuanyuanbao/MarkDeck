@@ -157,6 +157,10 @@ jobs:
           MAJOR=$(echo "$VER" | cut -d. -f1)
           MINOR=$(echo "$VER" | cut -d. -f2)
           PATCH=$(echo "$VER" | cut -d. -f3)
+          if [ "$PATCH" -gt 999 ] || [ "$MINOR" -gt 999 ]; then
+            echo "::error::VERSION $VER exceeds the M*million + m*thousand + p versionCode space — MINOR/PATCH must stay < 1000 or versionCode stops rising monotonically across MINOR boundaries"
+            exit 1
+          fi
           NUMBER="$((MAJOR * 1000000 + MINOR * 1000 + PATCH))"
           flutter build apk --release --build-name="$VER" --build-number="$NUMBER" \
             || (echo "gradle fetch failed (likely Maven 429) — retrying in 60s" \
