@@ -57,7 +57,7 @@ class TagsScreen extends StatelessWidget {
                 maxCrossAxisExtent: 260,
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                childAspectRatio: 1.9,
+                childAspectRatio: 1.75,
               ),
               itemCount: tags.length,
               itemBuilder: (context, i) {

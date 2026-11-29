@@ -236,13 +236,13 @@ Widget dragFeedback(BuildContext context, MdPalette p, Node n, {bool grid = fals
     scale: 1.08,
     child: Material(
       elevation: 8,
-      borderRadius: BorderRadius.circular(14),
       color: p.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: p.primary, width: 1.5),
       ),
       shadowColor: Colors.black45,
+      clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 110,
         height: 116,
