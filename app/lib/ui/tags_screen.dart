@@ -8,19 +8,28 @@ import '../store/database.dart';
 import 'common.dart';
 import 'theme.dart';
 
-/// Tag management: counts, rename (merge = rename onto an existing name),
-/// delete. Server-side ops via /api/tags/rename and /api/tags/delete — the
-/// same endpoints the web TagsView uses (requireAny: the paired device token
-/// works). Server semantics apply: normalization, merge-dedup on rename,
-/// per-row revision bumps so every client re-pulls. Mirror tags follow via
-/// the driver's server-tags patch after the next reconcile.
+/// Tag management parity with web TagsView: hue-hashed chip cards
+/// (hash*31 %360 → hsl bg 70%/92%, text 55%/32%), per-card 重命名/合并/
+/// 删除 actions, and tap-the-chip → 书签页快速筛选 via the app controller's
+/// [AppController.tagFilterRequest]. Server ops ride /api/tags/rename and
+/// /api/tags/delete — the same endpoints the web uses (merge = rename onto
+/// an existing name; server semantics: normalization, merge-dedup, per-row
+/// revision bumps so every client re-pulls).
 class TagsScreen extends StatelessWidget {
   const TagsScreen({super.key});
+
+  /// web tagHue: h = (h*31 + charCode) >>> 0, then % 360
+  static int tagHue(String t) {
+    var h = 0;
+    for (final c in t.codeUnits) {
+      h = (h * 31 + c) & 0xFFFFFFFF;
+    }
+    return h % 360;
+  }
 
   @override
   Widget build(BuildContext context) {
     final db = context.read<AppController>().db;
-    final p = MdTheme.of(context);
     return Scaffold(
       // 无顶栏：底部导航已标明所在页
       body: SafeArea(
@@ -42,45 +51,27 @@ class TagsScreen extends StatelessWidget {
               );
             }
             final tags = counts.keys.toList()..sort();
-            return ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            return GridView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 260,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.9,
+              ),
               itemCount: tags.length,
               itemBuilder: (context, i) {
                 final tag = tags[i];
-                return Container(
-                  margin: const EdgeInsets.symmetric(vertical: 2),
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    leading: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: p.primarySoft,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Icon(Icons.label_outline, size: 17, color: p.primary),
-                    ),
-                    title: Text(tag),
-                    trailing: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: p.primarySoft,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text('${counts[tag]}',
-                          style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: p.primary)),
-                    ),
-                    onTap: () => _rename(context, tag),
-                    onLongPress: () => _confirmDelete(context, tag),
-                  ),
+                return _TagCard(
+                  tag: tag,
+                  count: counts[tag]!,
+                  onFilter: () {
+                    final app = context.read<AppController>();
+                    app.tagFilterRequest.value = tag;
+                  },
+                  onRename: () => _rename(context, tag),
+                  onMerge: () => _merge(context, tag),
+                  onDelete: () => _confirmDelete(context, tag),
                 );
               },
             );
@@ -97,6 +88,7 @@ class TagsScreen extends StatelessWidget {
   String _errMsg(Object e) =>
       e is ApiException ? e.message : '网络异常，请稍后重试';
 
+  /// 重命名（输入已有标签名即合并）— 原 web/app 语义原样保留
   Future<void> _rename(BuildContext context, String oldName) async {
     final c = TextEditingController(text: oldName);
     final result = await showDialog<String>(
@@ -116,15 +108,61 @@ class TagsScreen extends StatelessWidget {
     );
     if (result == null || result.isEmpty || result == oldName) return;
     if (!context.mounted) return;
+    await _postRename(context, oldName, result,
+        success: (n) => '已重命名（影响 $n 个书签）');
+  }
+
+  /// 合并：选目标标签（列出现有标签），重命名 onto 目标 — 与 web merge 同语义
+  Future<void> _merge(BuildContext context, String tag) async {
+    final app = context.read<AppController>();
+    final db = app.db;
+    final rows = await db.select(db.nodes).get();
+    final others = <String>{};
+    for (final r in rows) {
+      others.addAll(tagsFromJson(r.tags));
+    }
+    others.remove(tag);
+    if (others.isEmpty) {
+      if (!context.mounted) return;
+      _toast(context, '没有其他标签可合并');
+      return;
+    }
+    final list = others.toList()..sort();
+    if (!context.mounted) return;
+    final target = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('合并「$tag」到…'),
+        children: [
+          for (final t in list)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, t),
+              child: Text(t),
+            ),
+        ],
+      ),
+    );
+    if (target == null || target.isEmpty) return;
+    if (!context.mounted) return;
+    await _postRename(context, tag, target,
+        success: (n) => '已合并到「$target」（影响 $n 个书签）');
+  }
+
+  Future<void> _postRename(
+    BuildContext context,
+    String from,
+    String to, {
+    required String Function(dynamic affected) success,
+  }) async {
     final app = context.read<AppController>();
     try {
       final r = await app.client
-          .post('/api/tags/rename', body: {'from': oldName, 'to': result}) as Map<String, dynamic>;
+          .post('/api/tags/rename', body: {'from': from, 'to': to}) as Map<String, dynamic>;
       if (!context.mounted) return;
-      _toast(context, '已重命名（影响 ${r['affected'] ?? 0} 个书签）');
+      _toast(context, success(r['affected'] ?? 0));
     } catch (e) {
       if (!context.mounted) return;
-      _toast(context, '重命名失败：${_errMsg(e)}');
+      _toast(context, '操作失败：${_errMsg(e)}');
     }
   }
 
@@ -152,5 +190,99 @@ class TagsScreen extends StatelessWidget {
       if (!context.mounted) return;
       _toast(context, '删除失败：${_errMsg(e)}');
     }
+  }
+}
+
+/// web .tag-card：surface 圆角卡 + 色相胶囊 + 计数 + 动作行（重命名/合并/删除）
+class _TagCard extends StatelessWidget {
+  const _TagCard({
+    required this.tag,
+    required this.count,
+    required this.onFilter,
+    required this.onRename,
+    required this.onMerge,
+    required this.onDelete,
+  });
+
+  final String tag;
+  final int count;
+  final VoidCallback onFilter;
+  final VoidCallback onRename;
+  final VoidCallback onMerge;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = MdTheme.of(context);
+    final hue = TagsScreen.tagHue(tag);
+    // web: hsl(h 70% 92%) bg / hsl(h 55% 32%) text
+    final chipBg = HSLColor.fromAHSL(1, hue.toDouble(), 0.7, 0.92).toColor();
+    final chipFg = HSLColor.fromAHSL(1, hue.toDouble(), 0.55, 0.32).toColor();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.border),
+        boxShadow: p.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: onFilter,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+              decoration: BoxDecoration(
+                color: chipBg,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              constraints: const BoxConstraints(maxWidth: 200),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.label_outline, size: 13, color: chipFg),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(tag,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w600, color: chipFg)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Spacer(),
+          Text('$count 个书签',
+              style: TextStyle(fontSize: 12, color: p.text3)),
+          const SizedBox(height: 2),
+          Divider(height: 1, thickness: 1, color: p.border),
+          Row(
+            children: [
+              _act(p, '重命名', onRename),
+              _act(p, '合并', onMerge),
+              const Spacer(),
+              _act(p, '删除', onDelete, danger: true),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _act(MdPalette p, String label, VoidCallback onTap, {bool danger = false}) {
+    return TextButton(
+      onPressed: onTap,
+      style: TextButton.styleFrom(
+        foregroundColor: danger ? p.danger : p.batchText,
+        minimumSize: Size.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(label, style: const TextStyle(fontSize: 12.5)),
+    );
   }
 }

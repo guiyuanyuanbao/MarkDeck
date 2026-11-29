@@ -41,6 +41,10 @@ class AppController extends ChangeNotifier {
   int _dataEpoch = 0;
   int get dataEpoch => _dataEpoch;
 
+  /// 标签页 → 书签页的跨 Tab 筛选请求（web parity：点标签名快速筛选）。
+  /// HomeShell 监听后切到书签 Tab，BrowseScreen 消费后置回 null。
+  final ValueNotifier<String?> tagFilterRequest = ValueNotifier<String?>(null);
+
   StreamSubscription<SyncStatus>? _statusSub;
 
   // ---- boot: load stored identity, open the db, wire the driver ----
@@ -249,6 +253,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    tagFilterRequest.dispose();
     _statusSub?.cancel();
     _driver?.stop();
     _db?.close();

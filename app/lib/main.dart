@@ -88,11 +88,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _listenShares();
+    // 标签页点标签 → 切到书签 Tab 并筛选（消费在 BrowseScreen）
+    context.read<AppController>().tagFilterRequest.addListener(_onTagFilterRequest);
+  }
+
+  void _onTagFilterRequest() {
+    final app = context.read<AppController>();
+    if (app.tagFilterRequest.value == null) return;
+    setState(() => _tab = 0);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    context.read<AppController>().tagFilterRequest.removeListener(_onTagFilterRequest);
     _shareSub?.cancel();
     super.dispose();
   }

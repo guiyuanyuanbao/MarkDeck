@@ -66,10 +66,27 @@ class _BrowseScreenState extends State<BrowseScreen> {
   void initState() {
     super.initState();
     _drag.scroll = _reorderScroll;
+    // 标签页「点标签跳筛选」（web parity）：消费请求并置回 null
+    _app.tagFilterRequest.addListener(_onTagFilterRequest);
+  }
+
+  void _onTagFilterRequest() {
+    final tag = _app.tagFilterRequest.value;
+    if (tag == null || tag.isEmpty) return;
+    setState(() {
+      _tagFilter = tag;
+      _searchOpen = false;
+      _selecting = false;
+      _selected.clear();
+      _reordering = false;
+      _drag.end();
+    });
+    _app.tagFilterRequest.value = null;
   }
 
   @override
   void dispose() {
+    _app.tagFilterRequest.removeListener(_onTagFilterRequest);
     _reorderScroll.dispose();
     _drag.dispose();
     _query.dispose();
