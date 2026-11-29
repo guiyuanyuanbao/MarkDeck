@@ -36,6 +36,9 @@ extension _BrowseList on _BrowseScreenState {
                       key: _drag.keyFor(n.id),
                       child: LongPressDraggable<String>(
                         data: n.id,
+                        // 指尖锚点：details.offset 恒等于指尖全局坐标（track 几何
+                        // 依赖），视觉居中由 feedback 内部 Transform.translate 完成
+                        dragAnchorStrategy: pointerDragAnchorStrategy,
                         onDragStarted: () => _drag.start(n.id),
                         onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
                         onDragEnd: (_) => _drag.end(),

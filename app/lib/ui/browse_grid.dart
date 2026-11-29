@@ -35,6 +35,11 @@ extension _BrowseGrid on _BrowseScreenState {
               key: _drag.keyFor(n.id),
               child: LongPressDraggable<String>(
                 data: n.id,
+                // 指尖锚点：details.offset 恒等于指尖全局坐标，DragOrderModel.track
+                // 的分区几何依赖这一点（默认 childDragAnchorStrategy 是被拖卡片
+                // 左上角，会把分区判定带偏）；视觉居中/上抬由 feedback 内部的
+                // Transform.translate 完成。
+                dragAnchorStrategy: pointerDragAnchorStrategy,
                 onDragStarted: () => _drag.start(n.id),
                 onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
                 onDragEnd: (_) => _drag.end(),
