@@ -47,30 +47,38 @@ class DragOrderModel extends ChangeNotifier {
 
   void track(Node target, Offset global,
       {required bool grid, required String othersId}) {
+    final zone = zoneFor(target, global, grid: grid, othersId: othersId);
+    if (zone == null) return;
+    if (hoverId != target.id || hoverZone != zone) {
+      hoverId = target.id;
+      hoverZone = zone;
+      notifyListeners();
+    }
+  }
+
+  /// 投放时刻的分区判定：与 track 完全同一几何（指示=落点，单一事实源）。
+  /// 返回 null = 行几何不可得（行被回收等），调用方应放弃本次提交。
+  DropZone? zoneFor(Node target, Offset global,
+      {required bool grid, required String othersId}) {
     final box = boxFor(target.id);
-    if (box == null) return;
-    final top = box.localToGlobal(Offset.zero).dy;
-    final left = box.localToGlobal(Offset.zero).dx;
+    if (box == null) return null;
+    final origin = box.localToGlobal(Offset.zero);
     final w = box.size.width;
     final h = box.size.height;
+    if (w <= 0 || h <= 0) return null;
     // 双轴都归一化到 0..1（web gridDropZone 同款输入）：此前 dy 是像素、
     // dx 是比例，网格里 1-dy 恒为负 → afterEdge 恒最小 → 每次投放都被判
     // 成「放到后面」，文件夹中心移入永远不可达（de00833 回归）。
-    final dx = (global.dx - left) / w;
-    final dy = (global.dy - top) / h;
+    final dx = (global.dx - origin.dx) / w;
+    final dy = (global.dy - origin.dy) / h;
     final iconRegion = !grid && dx * w < _listIconZoneWidth;
-    final zone = resolveDropZone(
+    return resolveDropZone(
       grid: grid,
       isFolder: target.type == 'folder',
       dx: dx,
       dy: dy,
       iconRegion: iconRegion,
     );
-    if (hoverId != target.id || hoverZone != zone) {
-      hoverId = target.id;
-      hoverZone = zone;
-      notifyListeners();
-    }
   }
 
   void clearHover(String id) {
@@ -122,10 +130,10 @@ const double _listIconZoneWidth = 48.0;
 /// 0..1 归一化（目标行/卡内比例），[iconRegion] 仅列表行有效。
 ///
 /// - 网格：nearest-edge（web gridDropZone 逐字）——before=min(dx,dy)、
-///   after=min(1-dx,1-dy)，文件夹且两缘都 >0.25 = 中心移入；平局归 before。
-///   md-others 卡与普通文件夹一致：中心 = 移入其他书签桶（此前被
-///   `target.id != othersId` 硬禁，网格永远移入不了其他书签）。
-/// - 列表：文件夹行图标区 = 移入；其余上下 50% = 前插/后插；URL 行 50/50。
+///   after=min(1-dx,1-dy)，文件夹且两缘都 >0.25 = 中心 50%×50% 移入；
+///   平局归 before。md-others 卡与普通文件夹一致：中心 = 移入其他书签桶。
+/// - 列表：文件夹行 = web 文件夹卡的行版——中间 50% 带（dy 0.25..0.75）
+///   或左侧图标区 = 移入；上下 1/4 = 前插/后插。URL 行上下 50/50 插行。
 ///   md-others 行的 before/after 由 _commitDrop 归并为「普通序列末尾」。
 DropZone resolveDropZone({
   required bool grid,
@@ -135,7 +143,11 @@ DropZone resolveDropZone({
   bool iconRegion = false,
 }) {
   if (!grid) {
-    if (isFolder && iconRegion) return DropZone.inside;
+    if (isFolder) {
+      // 中间带足够大（半行高）才能在手机上可靠命中；图标区是补偿入口
+      if (iconRegion || (dy >= 0.25 && dy <= 0.75)) return DropZone.inside;
+      return dy < 0.25 ? DropZone.before : DropZone.after;
+    }
     return dy < 0.5 ? DropZone.before : DropZone.after;
   }
   final beforeEdge = math.min(dx, dy);

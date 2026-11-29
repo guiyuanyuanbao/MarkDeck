@@ -47,8 +47,8 @@ extension _BrowseReorder on _BrowseScreenState {
           Expanded(
             child: Text(
               _view == _ViewMode.grid
-                  ? '拖动排序：长按卡片，拖到文件夹卡片移入'
-                  : '拖动排序：长按拖动换序 · 拖到文件夹移入',
+                  ? '拖动排序：卡片边缘插行 · 文件夹卡中间移入'
+                  : '拖动排序：行边缘插行 · 文件夹行中间/图标移入',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, color: p.text2),

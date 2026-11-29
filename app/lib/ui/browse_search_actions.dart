@@ -160,17 +160,22 @@ extension _BrowseActions on _BrowseScreenState {
   }
 
 
-  /// 排序拖放的落点提交：文件夹图标区/网格中心带 = 移入（目标桶头部）；
+  /// 排序拖放的落点提交：文件夹图标区/中心带 = 移入（目标桶头部）；
   /// 其余 = 同级插行。md-others（其他书签）是固定尾项、不参与位置重写：
   /// 对它 before/after 都解释为「插到普通序列末尾」（seq 不含 others，
   /// target 换成末项）；inside = 移入其他书签文件夹。
   ///
+  /// 分区判定在投放时刻用 [DragOrderModel.zoneFor] 重算（与悬停指示同一
+  /// 几何/纯函数）：指示所见 = 落点所得，不依赖 onMove 的时序残留。
   /// 失败可见（web toast 对齐）：提交失败弹 SnackBar，不再静默吞错。
-  Future<void> _commitDrop(Node target, Offset global, List<Node> rows, List<Node> children) async {
+  Future<void> _commitDrop(Node target, Offset global, List<Node> rows, List<Node> children,
+      {required bool grid}) async {
     final dragged = _drag.dragId;
-    final zone = _drag.hoverZone ?? DropZone.after;
+    final zone = _drag.zoneFor(target, global,
+            grid: grid, othersId: _app.driver.othersId) ??
+        _drag.hoverZone;
     _drag.end();
-    if (dragged == null) return;
+    if (dragged == null || zone == null) return;
     final othersId = _app.driver.othersId;
     try {
       if (zone == DropZone.inside && target.type == 'folder') {

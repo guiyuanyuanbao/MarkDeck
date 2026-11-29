@@ -36,7 +36,8 @@ extension _BrowseList on _BrowseScreenState {
                     onMove: (d) =>
                         _drag.track(n, d.offset, grid: false, othersId: _app.driver.othersId),
                     onLeave: (_) => _drag.clearHover(n.id),
-                    onAcceptWithDetails: (d) => unawaited(_commitDrop(n, d.offset, rows, children)),
+                    onAcceptWithDetails: (d) => unawaited(
+                        _commitDrop(n, d.offset, rows, children, grid: false)),
                     builder: (_, _, _) => KeyedSubtree(
                       key: _drag.keyFor(n.id),
                       child: draggable

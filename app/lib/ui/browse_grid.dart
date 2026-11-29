@@ -22,39 +22,45 @@ extension _BrowseGrid on _BrowseScreenState {
       itemCount: children.length,
       itemBuilder: (context, i) {
         final n = children[i];
-        final card = _card(p, n);
-        if (!_reordering) return card;
+        if (!_reordering) return _card(p, n);
         // md-others 是服务端管理的固定尾项：可作移入/插行目标，不可拖动本体
         final draggable = n.id != othersId;
+        // 卡片构建必须落在 ListenableBuilder 闭包内：拖拽悬停状态变化时
+        // _drag.notifyListeners 触发重建，卡片在闭包外构建会因 identical
+        // 短路被 Flutter 跳过 → 落点指示（插入缘/移入高亮）永不渲染。
         return ListenableBuilder(
           listenable: _drag,
-          builder: (context, _) => DragTarget<String>(
-            onWillAcceptWithDetails: (d) => canAcceptDrop(rows, d.data, n),
-            onMove: (d) =>
-                _drag.track(n, d.offset, grid: true, othersId: _app.driver.othersId),
-            onLeave: (_) => _drag.clearHover(n.id),
-            onAcceptWithDetails: (d) => unawaited(_commitDrop(n, d.offset, rows, children)),
-            builder: (_, _, _) => KeyedSubtree(
-              key: _drag.keyFor(n.id),
-              child: draggable
-                  ? LongPressDraggable<String>(
-                      data: n.id,
-                      // 指尖锚点：details.offset 恒等于指尖全局坐标，DragOrderModel.track
-                      // 的分区几何依赖这一点（默认 childDragAnchorStrategy 是被拖卡片
-                      // 左上角，会把分区判定带偏）；视觉居中/上抬由 feedback 内部的
-                      // Transform.translate 完成。
-                      dragAnchorStrategy: pointerDragAnchorStrategy,
-                      onDragStarted: () => _drag.start(n.id),
-                      onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
-                      onDragEnd: (_) => _drag.end(),
-                      onDraggableCanceled: (_, _) => _drag.end(),
-                      feedback: dragFeedback(context, p, n, grid: true),
-                      childWhenDragging: Opacity(opacity: 0.3, child: card),
-                      child: card,
-                    )
-                  : card,
-            ),
-          ),
+          builder: (context, _) {
+            final card = _card(p, n);
+            return DragTarget<String>(
+              onWillAcceptWithDetails: (d) => canAcceptDrop(rows, d.data, n),
+              onMove: (d) =>
+                  _drag.track(n, d.offset, grid: true, othersId: _app.driver.othersId),
+              onLeave: (_) => _drag.clearHover(n.id),
+              onAcceptWithDetails: (d) => unawaited(
+                  _commitDrop(n, d.offset, rows, children, grid: true)),
+              builder: (_, _, _) => KeyedSubtree(
+                key: _drag.keyFor(n.id),
+                child: draggable
+                    ? LongPressDraggable<String>(
+                        data: n.id,
+                        // 指尖锚点：details.offset 恒等于指尖全局坐标，DragOrderModel.track
+                        // 的分区几何依赖这一点（默认 childDragAnchorStrategy 是被拖卡片
+                        // 左上角，会把分区判定带偏）；视觉居中/上抬由 feedback 内部的
+                        // Transform.translate 完成。
+                        dragAnchorStrategy: pointerDragAnchorStrategy,
+                        onDragStarted: () => _drag.start(n.id),
+                        onDragUpdate: (d) => _drag.autoScroll(d.globalPosition),
+                        onDragEnd: (_) => _drag.end(),
+                        onDraggableCanceled: (_, _) => _drag.end(),
+                        feedback: dragFeedback(context, p, n, grid: true),
+                        childWhenDragging: Opacity(opacity: 0.3, child: card),
+                        child: card,
+                      )
+                    : card,
+              ),
+            );
+          },
         );
       },
     );

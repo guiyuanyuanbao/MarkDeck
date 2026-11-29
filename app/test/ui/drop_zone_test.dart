@@ -66,18 +66,28 @@ void main() {
           DropZone.after);
     });
 
-    test('文件夹行：行体 50/50 插行（web 一致，不再 25/50/25）', () {
+    test('文件夹行：中间 50% 带 = 移入；上下 1/4 = 前插/后插', () {
+      // 中间带（dy 0.25..0.75）= 移入 —— web 文件夹卡的行版，手机上可靠命中
       expect(resolveDropZone(grid: false, isFolder: true, dx: 0.8, dy: 0.3),
-          DropZone.before);
-      expect(resolveDropZone(grid: false, isFolder: true, dx: 0.8, dy: 0.7),
-          DropZone.after);
-      // 行体中部（非图标区）= 插行，不是移入
+          DropZone.inside);
       expect(resolveDropZone(grid: false, isFolder: true, dx: 0.8, dy: 0.5),
+          DropZone.inside);
+      expect(resolveDropZone(grid: false, isFolder: true, dx: 0.8, dy: 0.7),
+          DropZone.inside);
+      // 上 1/4 = 前插
+      expect(resolveDropZone(grid: false, isFolder: true, dx: 0.8, dy: 0.1),
+          DropZone.before);
+      // 下 1/4 = 后插
+      expect(resolveDropZone(grid: false, isFolder: true, dx: 0.8, dy: 0.9),
           DropZone.after);
+      // 边界：dy=0.25/0.75 恰好落在中间带内（含端点）
+      expect(resolveDropZone(grid: false, isFolder: true, dx: 0.8, dy: 0.25),
+          DropZone.inside);
+      expect(resolveDropZone(grid: false, isFolder: true, dx: 0.8, dy: 0.75),
+          DropZone.inside);
     });
 
-    test('文件夹行左侧图标区（<48px）= 移入', () {
-      // 48px / 常见行宽 350px ≈ 0.137
+    test('文件夹行左侧图标区（<48px）= 移入（任意 dy）', () {
       expect(
           resolveDropZone(grid: false, isFolder: true, dx: 0.1, dy: 0.5,
               iconRegion: true),
@@ -87,6 +97,11 @@ void main() {
           resolveDropZone(grid: false, isFolder: true, dx: 0.1, dy: 0.1,
               iconRegion: true),
           DropZone.inside);
+      // 图标区传 false 时走中间带判定
+      expect(
+          resolveDropZone(grid: false, isFolder: true, dx: 0.1, dy: 0.9,
+              iconRegion: false),
+          DropZone.after);
     });
 
     test('URL 行图标区不是移入口（文件夹专属）', () {
