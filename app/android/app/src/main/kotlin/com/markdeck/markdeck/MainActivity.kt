@@ -22,13 +22,18 @@ class MainActivity : FlutterActivity() {
                     result.success(pendingShare)
                     pendingShare = null
                 }
+                "consumeShare" -> {
+                    pendingShare = null
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
         // engine ready AFTER onCreate delivered the share: flush now
         pendingShare?.let { shared ->
             channel?.invokeMethod("onShare", shared)
-            pendingShare = null
+            // pendingShare stays set: Dart also pulls it via takePendingShare
+            // when its handler was registered after this flush. Consumed there.
         }
     }
 
@@ -49,9 +54,10 @@ class MainActivity : FlutterActivity() {
         if (text.isBlank()) return
         val title = intent.getStringExtra(Intent.EXTRA_TITLE)
         val payload = if (!title.isNullOrBlank() && text != title) "$title\n$text" else text
+        // Overwrite is correct for warm delivery: the newest share wins and
+        // Dart's onShare handler receives it immediately. Cold-start payloads
+        // are only cleared when Dart actually consumes them below.
         pendingShare = payload
-        // deliver if Dart is listening; otherwise configureFlutterEngine flushes
         channel?.invokeMethod("onShare", payload)
-        pendingShare = null
     }
 }

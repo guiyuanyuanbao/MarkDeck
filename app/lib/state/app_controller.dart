@@ -155,11 +155,16 @@ class AppController extends ChangeNotifier {
     await _client.authState(); // probe (throws on bad URL / server down)
     final r = await _client.pair(code: code, deviceName: deviceName);
 
+    // Reset the mirror BEFORE persisting the new identity: if the process
+    // dies between "identity written" and "mirror reset", the next boot
+    // would pair against the new server while carrying the OLD tree+base —
+    // the first reconcile then pushes the entire stale tree as ghosts.
+    // Reset-first means a crash here just leaves the pre-pair state.
+    await _resetLocal();
+
     await _identity.write(key: _kServer, value: normalized);
     await _identity.write(key: _kToken, value: r.token);
     await _identity.write(key: _kDeviceId, value: r.deviceId);
-
-    await _resetLocal();
 
     _configure(url: normalized, token: r.token, devId: r.deviceId);
     paired = true;

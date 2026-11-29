@@ -146,7 +146,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _openQuickSave(String payload) {
     if (!mounted) return;
     final app = context.read<AppController>();
-    if (!app.paired) return;
+    // Consumed either way (shown or rejected): a kept payload would re-open
+    // the editor on the NEXT cold start, surprising the user twice.
+    _method.invokeMethod<String>('consumeShare').then((_) {}, onError: (_) {});
+    if (!app.paired) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('先完成配对才能收藏分享的内容')));
+      return;
+    }
     final lines = payload.trim().split('\n');
     var url = '';
     var title = '';

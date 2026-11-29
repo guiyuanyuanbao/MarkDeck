@@ -147,7 +147,7 @@ class MineScreen extends StatelessWidget {
                     Text('MarkDeck', style: TextStyle(fontSize: 12, color: p.text3)),
                     const Spacer(),
                     Text(
-                      info == null ? '' : 'v${info.version}',
+                      info == null ? '' : 'v${info.version} (${info.buildNumber})',
                       style: TextStyle(fontSize: 12, color: p.text3),
                     ),
                   ],
