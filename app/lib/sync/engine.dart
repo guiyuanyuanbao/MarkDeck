@@ -654,10 +654,27 @@ void _planPositionOnly(_Ctx ctx, ServerNode sn, LocalNode ln, String? localId, i
 // URL rides only on a real difference; position rides only on a parent
 // change (within-bucket slots belong to the sweep merge, which sees the
 // FULL local sequence).
+//
+// Parent resolution covers the STRUCTURAL roots: the app's synthetic bar
+// root ('root') maps to server '' and the other-bookmarks holder maps to
+// othersId. Without this, a cross-bucket move into/out of the bar root
+// resolves localParentSid = null → parentChanged = false → the update op
+// ships WITHOUT parentId; the server leaves the row in the old bucket but
+// bumps its updatedAt, and the NEXT reconcile then sees server-newer and
+// LocalMoves the row BACK into the old bucket — the user's move visibly
+// "bounces" one sync cycle after landing. (Extension never hits this: the
+// browser cannot move rows across the bar-root scope; the app can.)
 void _pushLocalState(_Ctx ctx, ServerNode sn, LocalNode ln, String? localId) {
   final touchAt = _touchAt(ctx.touch, localId);
   final t = touchAt != 0 ? touchAt : ((ln.dateAdded ?? 0) > 0 ? ln.dateAdded! : DateTime.now().millisecondsSinceEpoch ~/ 1000);
-  final localParentSid = ctx.reverse[ln.parentId];
+  var localParentSid = ctx.reverse[ln.parentId];
+  if (localParentSid == null) {
+    if (ctx.barRootLid != null && ln.parentId == ctx.barRootLid) {
+      localParentSid = ''; // synthetic bar root ↔ server top level
+    } else if (ctx.otherRootLid != null && ln.parentId == ctx.otherRootLid) {
+      localParentSid = ctx.othersId; // other-bookmarks holder
+    }
+  }
   final parentChanged = localParentSid != null && localParentSid != sn.parentId;
   final tags = ctx.touch[localId]?.tags;
   final urlChanged = ln.url != null && normBookmarkUrl(ln.url) != normBookmarkUrl(sn.url);

@@ -399,6 +399,39 @@ void main() {
     expect(pa.position, 2);
   });
 
+  test('R13b: cross-bucket move INTO the bar root carries parentId="" ', () {
+    // User scenario (app-only): drag/move a row out of 其他书签 into 书签栏.
+    // The synthetic bar root has NO entry in reverse — _pushLocalState must
+    // still resolve it to server '' (structural), otherwise the update op
+    // ships without parentId; the server keeps the row in the old bucket but
+    // bumps updatedAt, and the next reconcile LocalMoves the row BACK
+    // (visible bounce).
+    final server = [
+      snRow('md-others', '其他书签', '', type: 'folder', position: 9999, updatedAt: 1000),
+      snRow('a1', 'A', 'https://a', position: 1, updatedAt: 1000),
+      snRow('o1', 'O1', 'https://o1', parentId: 'md-others', position: 1, updatedAt: 1000),
+    ];
+    final base = makeBase([
+      (server[0], 'other-root'),
+      (server[1], 'a1'),
+      (server[2], 'o1'),
+    ], 500);
+    final local = [
+      lnRow('bar', '书签栏', '', type: 'folder'),
+      lnRow('other-root', '其他书签', '', type: 'folder', isOtherRoot: true),
+      lnRow('a1', 'A', 'https://a', parentId: 'bar', index: 0),
+      // o1 has been dragged into the bar root (below A) — the bounce scenario
+      lnRow('o1', 'O1', 'https://o1', parentId: 'bar', index: 1),
+    ];
+    // o1's move journal is newer than any server edit → _pushLocalState branch
+    final touch = {'o1': TouchEntry(at: 1800)};
+    final p = planSync(input(server: server, local: local, base: base, touch: touch));
+    final po = p.serverOps.where((o) => o.op == 'update' && o.id == 'o1').firstOrNull;
+    expect(po, isNotNull, reason: 'o1 pushes its move out of md-others');
+    expect(po!.parentId, '', reason: 'bar root resolves to server top level');
+    expect(po.position, 2);
+  });
+
   test('R14: pending removals in the bucket make the sweep abstain', () {
     // base had a1+b1; server deleted a1; bar dragged B up meanwhile
     final server = [snRow('b1', 'B', 'https://b', position: 1, updatedAt: 1000)];
