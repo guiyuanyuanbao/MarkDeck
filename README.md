@@ -23,6 +23,7 @@
 <p align="center">
   <a href="#-目录">目录</a> ·
   <a href="#-为什么是-markdeck">为什么是 MarkDeck</a> ·
+  <a href="#-界面预览">界面预览</a> ·
   <a href="#-快速开始">快速开始</a> ·
   <a href="#-架构与同步协议">架构与协议</a> ·
   <a href="#-从源码构建">从源码构建</a> ·
@@ -34,6 +35,7 @@
 ## 📑 目录
 
 - [为什么是 MarkDeck](#-为什么是-markdeck)
+- [界面预览](#-界面预览)
 - [功能总览](#-功能总览)
 - [快速开始](#-快速开始)
   - [Docker 部署（推荐）](#docker-部署推荐)
@@ -49,6 +51,26 @@
 - [已知边界](#已知边界)
 - [参与贡献](#参与贡献)
 - [License](#license)
+
+## 🖼️ 界面预览
+
+**管理页面**（Vue3，四套主题，这里展示靖紫 / 暗夜）
+
+| 书签 · 图标视图 | 书签 · 列表视图 |
+|:---:|:---:|
+| ![书签图标视图](docs/screenshots/web-grid.png) | ![书签列表视图](docs/screenshots/web-list.png) |
+| **全文搜索** | **暗夜主题** |
+| ![全文搜索](docs/screenshots/web-search.png) | ![暗夜主题](docs/screenshots/web-dark.png) |
+| **标签管理** | **工具中心** |
+| ![标签管理](docs/screenshots/web-tags.png) | ![工具中心](docs/screenshots/web-tools.png) |
+| **回收站** | **设置中心** |
+| ![回收站](docs/screenshots/web-trash.png) | ![设置中心](docs/screenshots/web-settings.png) |
+
+**Android App**（Flutter，本地镜像 + 实时同步）
+
+| 书签首页 | 文件夹 · 图标视图 |
+|:---:|:---:|
+| <img src="docs/screenshots/app-home.png" width="280" /> | <img src="docs/screenshots/app-folder.png" width="280" /> |
 
 ## ✨ 为什么是 MarkDeck
 
