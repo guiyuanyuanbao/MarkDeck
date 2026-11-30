@@ -300,36 +300,40 @@ class _FolderPickerState extends State<_FolderPicker> {
 /// Tag input prompt: comma-separated, trimmed, deduped. Null on cancel.
 Future<List<String>?> promptTags(BuildContext context) async {
   final controller = TextEditingController();
-  final result = await showDialog<List<String>>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('标签'),
-      content: TextField(
-        controller: controller,
-        autofocus: true,
-        decoration: const InputDecoration(
-          labelText: '逗号分隔，如: 工作, 文档',
-          border: OutlineInputBorder(),
+  try {
+    final result = await showDialog<List<String>>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('标签'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: '逗号分隔，如: 工作, 文档',
+            border: OutlineInputBorder(),
+          ),
         ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            onPressed: () {
+              final tags = controller.text
+                  .split(',')
+                  .map((t) => t.trim())
+                  .where((t) => t.isNotEmpty)
+                  .toSet()
+                  .toList();
+              Navigator.pop(ctx, tags);
+            },
+            child: const Text('确定'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-        FilledButton(
-          onPressed: () {
-            final tags = controller.text
-                .split(',')
-                .map((t) => t.trim())
-                .where((t) => t.isNotEmpty)
-                .toSet()
-                .toList();
-            Navigator.pop(ctx, tags);
-          },
-          child: const Text('确定'),
-        ),
-      ],
-    ),
-  );
-  return result;
+    );
+    return result;
+  } finally {
+    controller.dispose();
+  }
 }
 
 /// 配色主题圆点（web 头部主题切换的手机版）。选中态由 [selected] 控制，

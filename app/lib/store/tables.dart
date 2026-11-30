@@ -5,6 +5,11 @@ import 'package:drift/drift.dart';
 // no id-mapping table exists anywhere (the v0.1.0 lesson).
 
 // A live or trashed node mirroring server Bookmark (store/model.go).
+//
+// parentId carries the query plan: bucket listing runs on every frame
+// (watchAllLive → _filtered), every create/move (_positionFor), and each
+// reconcile. Without the index those are full-table scans.
+@TableIndex(name: 'nodes_parent_id', columns: {#parentId})
 class Nodes extends Table {
   TextColumn get id => text()(); // = server UUID
   TextColumn get parentId => text().withDefault(const Constant(''))();

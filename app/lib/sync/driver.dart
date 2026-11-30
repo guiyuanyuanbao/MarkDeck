@@ -151,6 +151,14 @@ class SyncDriver {
     _debounce = null;
   }
 
+  /// Terminal teardown: stop() plus closing the status broadcast stream.
+  /// AppController.dispose() calls this; further _setStatus calls after it
+  /// would throw on a closed controller.
+  void dispose() {
+    stop();
+    _statusController.close();
+  }
+
   void _connectWs() {
     _ws?.cancel();
     try {

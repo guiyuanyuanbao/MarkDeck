@@ -302,10 +302,11 @@ class AppController extends ChangeNotifier {
   void dispose() {
     tagFilterRequest.dispose();
     _statusSub?.cancel();
-    _driver?.stop();
     // an in-flight reconcile finishes after dispose; without this it calls
     // notifyListeners() on a disposed ChangeNotifier (debug assert)
     if (_driver != null) _driver!.onSynced = null;
+    // terminal teardown: closes the status broadcast stream too
+    _driver?.dispose();
     _db?.close();
     super.dispose();
   }

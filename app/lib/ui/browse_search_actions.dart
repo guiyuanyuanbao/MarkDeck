@@ -246,11 +246,43 @@ extension _BrowseActions on _BrowseScreenState {
       case 'delete':
         // same cascade rule as _batchDelete: a folder row must take its
         // subtree or pending child creates orphan permanently
+        final parentCtx = context;
+        final messenger = ScaffoldMessenger.of(parentCtx);
+        // confirm BEFORE any await: showDialog right after _rowAction is
+        // invoked keeps the context gap-free for the analyzer (and the
+        // count comes from the mirror, read after the dialog closes)
         final doomed = withDescendants(await _db.allNodes(), {n.id});
-        for (final id in doomed) {
-          await _app.driver.journalTouch(id, removed: true);
+        if (doomed.length > 1 && parentCtx.mounted) {
+          final ok = await showDialog<bool>(
+            context: parentCtx,
+            builder: (ctx) => AlertDialog(
+              title: Text('删除「${n.title}」'),
+              content: Text('该文件夹包含 ${doomed.length - 1} 项内容，将一并删除（服务端回收站可恢复）。'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: MdTheme.of(ctx).danger),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('删除'),
+                ),
+              ],
+            ),
+          );
+          if (ok != true) return;
+          // delete proceeds even if this screen unmounted mid-confirm: the
+          // mirror+journal writes are backend state, not UI state
+          for (final id in doomed) {
+            await _app.driver.journalTouch(id, removed: true);
+          }
+          await (_db.delete(_db.nodes)..where((r) => r.id.isIn(doomed))).go();
+          messenger.showSnackBar(SnackBar(content: Text('已删除「${n.title}」')));
+        } else {
+          for (final id in doomed) {
+            await _app.driver.journalTouch(id, removed: true);
+          }
+          await (_db.delete(_db.nodes)..where((r) => r.id.isIn(doomed))).go();
         }
-        await (_db.delete(_db.nodes)..where((r) => r.id.isIn(doomed))).go();
     }
   }
 

@@ -73,6 +73,14 @@ class _EditSheetState extends State<_EditSheet> {
   bool get _isFolder => widget.existing?.type == 'folder';
   bool get _isUrl => widget.existing == null || widget.existing!.type == 'url';
 
+  @override
+  void dispose() {
+    _title.dispose();
+    _url.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
   Future<void> _save() async {
     final title = _title.text.trim();
     if (title.isEmpty) return;
@@ -142,9 +150,11 @@ class _EditSheetState extends State<_EditSheet> {
             if (favChanged) 'favorite': _favorite,
           });
         } catch (_) {
-          // offline: server-fields patch skips untouched rows this cycle;
-          // the local values stand until the user edits again or the server
-          // broadcasts its own change.
+          // offline: the PUT is lost (no queue). Same tradeoff as the tag
+          // clear — the next reconcile adopts the server's note/favorite
+          // once the touch journal clears, reverting the offline edit.
+          // Local values only stand while a pending touch on the row keeps
+          // the driver patch away; the edit survives until then.
         }
       }
       await controller.driver.journalTouch(
@@ -248,6 +258,12 @@ class _TagsFieldState extends State<TagsField> {
   }
 
   @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return TextField(
       controller: _c,
@@ -267,6 +283,19 @@ Future<void> showCreateFolder(
   String folderId,
 ) async {
   final c = TextEditingController();
+  try {
+    return await _showCreateFolderDialog(context, db, folderId, c);
+  } finally {
+    c.dispose();
+  }
+}
+
+Future<void> _showCreateFolderDialog(
+  BuildContext context,
+  AppDatabase db,
+  String folderId,
+  TextEditingController c,
+) async {
   final name = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(

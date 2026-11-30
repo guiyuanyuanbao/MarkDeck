@@ -24,7 +24,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -37,6 +37,10 @@ class AppDatabase extends _$AppDatabase {
           // reconcile re-mints a fresh create (ghost-folder storm).
           if (from < 2) {
             await m.addColumn(baseEntries, baseEntries.localId);
+          }
+          // v3: index the bucket column (see Nodes' @TableIndex note).
+          if (from < 3) {
+            await m.createIndex(nodesParentId);
           }
         },
       );

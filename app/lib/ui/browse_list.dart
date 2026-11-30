@@ -254,9 +254,18 @@ extension _BrowseList on _BrowseScreenState {
       return const SizedBox(width: 24);
     }
     if (isFolder) {
-      return SizedBox(
-        width: 24,
-        child: Icon(Icons.chevron_right, size: 18, color: p.text3),
+      // 文件夹此前无任何行内操作入口（重命名只能靠 sync、删除只能靠批量
+      // 选择）——加 ⋮ 菜单，与 URL 行同构。chevron 保住了吗？没有：24px
+      // 尾槽装不下两个入口，而整行点击本来就是「进入」，chevron 是冗余
+      // 提示。菜单项里不含「打开」（= 进入，点击行本体）。
+      return PopupMenuButton<String>(
+        icon: Icon(Icons.more_vert, size: 18, color: p.text3),
+        onSelected: (v) => _rowAction(v, n),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'edit', child: Text('重命名')),
+          PopupMenuItem(value: 'move', child: Text('移动到…')),
+          PopupMenuItem(value: 'delete', child: Text('删除')),
+        ],
       );
     }
     return PopupMenuButton<String>(

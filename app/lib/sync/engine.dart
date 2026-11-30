@@ -386,6 +386,27 @@ SyncPlan planSync(PlanInput input) {
       // server deleted the row. If the local side edited it after base, the
       // local edit wins: push an undelete-style recreate.
       final t = localId != null ? _touchAt(input.touch, localId) : 0;
+      // STRUCTURAL GUARD (mirror of pass-1): the canonical holder must not
+      // be removed locally when the server row disappears (a server-side
+      // soft delete of md-others cascades its children server-side but the
+      // holder itself is structural). Removing the mirror holder row would
+      // orphan every still-local child of the others bucket exactly like a
+      // local parent-only delete does. Keep the row; it re-binds when the
+      // server row comes back (restore) or the next full import.
+      if (sid == input.othersId) {
+        if (ln != null && t > entry.server.updatedAt) {
+          serverOps.add(ServerOp.update(
+            id: sid,
+            title: ln.title,
+            undelete: true,
+            updatedAt: t,
+            deviceId: input.deviceId,
+            observedRevision: entry.server.revision,
+          ));
+          stats.pushed++;
+        }
+        return;
+      }
       if (ln != null && t > entry.server.updatedAt) {
         serverOps.add(ServerOp.update(
           id: sid,
