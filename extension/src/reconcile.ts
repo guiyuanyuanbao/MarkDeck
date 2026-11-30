@@ -61,7 +61,6 @@ export interface TouchEntry {
   removed?: boolean // node was deleted locally
   title?: string // observed after changed/rename events
   url?: string
-  tags?: string[] // quick-save tags to carry on the node's create push
   reordered?: boolean // parent's children were reordered (bookmark-manager sort)
 }
 
@@ -646,18 +645,16 @@ export function planSync(input: PlanInput): SyncPlan {
         depth++
       }
     }
-    const tags = touch[n.id]?.tags
     if (n.type === 'url') {
       serverOps.push({
         op: 'create', id: minted, parentId: parentSid, type: 'url',
         title: n.title, url: n.url || '', position: n.index + 1,
-        ...(tags?.length ? { tags } : {}),
         updatedAt: t, deviceId,
       })
     } else {
       serverOps.push({
         op: 'create', id: minted, parentId: parentSid, type: 'folder',
-        title: n.title, position: n.index + 1, ...(tags?.length ? { tags } : {}),
+        title: n.title, position: n.index + 1,
         updatedAt: t, deviceId,
       })
     }
@@ -860,8 +857,8 @@ function planPositionOnly(ctx: Ctx, sn: ServerNode, ln: LocalNode, localId: stri
 
 // push the local node's content to the server. A local MOVE must carry
 // the new parent's server id (the browser-only parentId → server id
-// translation runs through the binding maps); quick-save TAGS ride the
-// touch journal onto the op. Content fields ride ONLY on an actual
+// translation runs through the binding maps). Content fields ride ONLY on
+// an actual
 // difference — a pure drag/move journal must never rewrite the server's
 // title/url (a sibling edited elsewhere concurrently would be clobbered
 // by an identical-value write that still bumps the row's LWW clock).
@@ -872,7 +869,6 @@ function pushLocalState(ctx: Ctx, sn: ServerNode, ln: LocalNode, localId: string
   const t = touchAt(ctx.touch, localId) || Math.floor((ln.dateAdded || Date.now()) / 1000)
   const localParentSid = ctx.reverse.get(ln.parentId)
   const parentChanged = localParentSid !== undefined && localParentSid !== sn.parentId
-  const tags = ctx.touch[localId]?.tags
   const urlChanged = ln.url !== undefined && normBookmarkUrl(ln.url) !== normBookmarkUrl(sn.url)
   // TITLE is always carried (the original semantics): pushLocalState is
   // reached only when the touch journal vouches this device's edit, and
@@ -889,7 +885,6 @@ function pushLocalState(ctx: Ctx, sn: ServerNode, ln: LocalNode, localId: string
     title: ln.title,
     ...(urlChanged ? { url: ln.url } : {}),
     ...(parentChanged ? { parentId: localParentSid, position: ln.index + 1 } : {}),
-    ...(tags?.length ? { tags } : {}),
     updatedAt: t, deviceId: ctx.deviceId,
     observedRevision: sn.revision,
   })

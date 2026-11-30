@@ -15,8 +15,9 @@
 //       subtree crosses roots, leaves follow
 //   P9  3-device relay: A→B→C→A chained edits with concurrent offline
 //       windows → final state agreed everywhere
-//   P10 extension save-with-tags × concurrent web title edit → tag/title
-//       both survive (field-level merge)
+//   P10 extension journaled rename × concurrent web title edit → LWW
+//       resolves, no ping-pong (quick-save tags plumbing was removed with
+//       the quick-save feature; the journal-push path it rode stays covered)
 import { chromium } from 'playwright-core'
 import { spawn, execSync } from 'child_process'
 import path from 'path'
@@ -470,18 +471,20 @@ async function main() {
     log('P9b: relay fixedpoint (no ping-pong)', srvFinal.length === 1 && srvFinal[0].title === 'P9-C版')
   }
 
-  // ================= P10: extension tags × concurrent web title edit =================
+  // ================= P10: extension journaled edit × concurrent web title edit =================
   {
     const n = await webCreate('P10 标签行', 'https://p10/x')
     await waitB(A.sw, (bt) => bt.includes('P10 标签行'))
-    // extension quick-save tags on the SAME row via saveCurrent-like flow:
-    // journal tags onto the existing node through the touch journal
+    // extension-side edit on the SAME row: rename via chrome.bookmarks so the
+    // onChanged listener journals the touch (the real quick-save-free path)
     const node = await findNodeByTitle(A.sw, 'P10 标签行')
     await A.sw.evaluate(async (id) => {
-      const t = await chrome.storage.local.get('md_touch')
-      const journal = t.md_touch || {}
-      journal[id] = { ...(journal[id] || {}), at: Math.floor(Date.now() / 1000), tags: ['三期', '标签合并'] }
-      await chrome.storage.local.set({ md_touch: journal })
+      await new Promise((resolve, reject) => {
+        chrome.bookmarks.update(id, { title: 'P10 插件改名' }, (b) => {
+          if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message))
+          else resolve(b)
+        })
+      })
     }, node.id)
     // concurrent web title edit (server-side, later timestamp)
     await new Promise(r => setTimeout(r, 1200))
@@ -490,21 +493,21 @@ async function main() {
     const ok = await converge(A.sw, async (bt, sn) => {
       const row = sn.find(x => x.id === n.id)
       if (!row || row.title !== 'P10 网页改名') return false
-      // tags survived?
       const detail = JSON.parse((await api('GET', '/api/bookmarks/tree', undefined, { Cookie: COOKIE })).body)
       void detail
       return bt.includes('P10 网页改名')
     }, 10)
-    const tagsResp = await api('GET', '/api/search?q=P10 网页改名', undefined, { Cookie: COOKIE })
-    const searchHit = JSON.parse(tagsResp.body).results || []
-    const hit = Array.isArray(searchHit) ? searchHit.find(x => x.title === 'P10 网页改名') : null
-    const tagsSrv = hit && hit.tags ? hit.tags : (await serverNodes()).find(x => x.id === n.id)?.tags || []
-    log('P10: concurrent title edit + extension tags coexist (field merge)',
-      ok, 'title=P10 网页改名')
-    // check tags via the row's tag API if exposed; fallback: tree row tags field
     const rowNow = (await serverNodes()).find(x => x.id === n.id)
-    log('P10b: row state after merge', !!rowNow, 'row=' + JSON.stringify({ title: rowNow?.title }))
-    void tagsSrv
+    log('P10: concurrent web rename wins LWW, no ping-pong',
+      ok && rowNow?.title === 'P10 网页改名', 'title=' + JSON.stringify(rowNow?.title))
+    const btFinal = await A.sw.evaluate(() => chrome.bookmarks.getTree().then(t => {
+      const out = []
+      const walk = (ns) => { for (const x of ns) { out.push(x.title); if (x.children) walk(x.children) } }
+      walk(t[0].children)
+      return out
+    }))
+    log('P10b: browser settled on the server title (LWW, no revert)',
+      btFinal.includes('P10 网页改名') && !btFinal.includes('P10 插件改名'))
   }
 
   console.log('\n=== SYNC-MATRIX3 RESULT ===')

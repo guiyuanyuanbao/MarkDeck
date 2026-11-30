@@ -175,20 +175,24 @@ async function main() {
   }
   log('R4: web rename reaches browser in realtime', renamed)
 
-  // ---- R5: browser-side quick save with a weird URL (file://) round-trips ----
-  // sendMessage must originate from a PAGE (options/popup), not the SW itself:
-  // MV3 forbids SW->SW self-messaging ("Receiving end does not exist")
+  // ---- R5: a browser-native bookmark with a weird URL (file://) round-trips ----
+  // quick-save was removed (native star owns bookmarking); create directly via
+  // chrome.bookmarks from a page — sync must still carry it to the server
   const r5page = await context.newPage()
   await r5page.goto(`chrome-extension://${extId}/options.html`)
   await r5page.waitForTimeout(600)
-  let saved
+  let created = false
   try {
-    saved = await r5page.evaluate(async () =>
-      await chrome.runtime.sendMessage({
-        type: 'saveCurrent', url: 'file:///C:/Users/admin/test-dir/file-e2e.txt', title: 'file协议E2E书签', tags: 'e2e',
-      }))
-  } catch (e) { saved = { ok: false, error: String(e) } }
-  log('R5 setup: file:// quick-save accepted', saved?.ok === true, JSON.stringify(saved))
+    created = await r5page.evaluate(async () => {
+      const tree = await chrome.bookmarks.getTree()
+      const bar = tree[0].children[0]
+      const n = await chrome.bookmarks.create({
+        parentId: bar.id, title: 'file协议E2E书签', url: 'file:///C:/Users/admin/test-dir/file-e2e.txt',
+      })
+      return !!n?.id
+    })
+  } catch (e) { console.log('R5 create error:', String(e)) }
+  log('R5 setup: file:// bookmark created natively', created)
   let fileOnServer = false
   for (let i = 0; i < 20; i++) {
     const t = JSON.parse((await api('GET', '/api/bookmarks/tree', undefined, { Cookie: cookie })).body).nodes

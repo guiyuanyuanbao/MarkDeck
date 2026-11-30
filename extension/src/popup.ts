@@ -1,4 +1,6 @@
-// Popup: quick-save current page + instant local search (offline-capable).
+// Popup: connection status + instant local search over chrome.bookmarks (offline-capable).
+// Bookmarking itself is left to the browser's native star button — this popup
+// only mirrors/syncs what the browser already collected.
 
 const $ = ((id: string) => document.getElementById(id)!) as (id: string) => HTMLElement
 
@@ -67,31 +69,6 @@ function updateOfflineBanner(status: string, queued: number) {
   }
 }
 
-async function initSave() {
-  let tab: chrome.tabs.Tab | undefined
-  try { [tab] = await chrome.tabs.query({ active: true, currentWindow: true }) } catch { /* noop */ }
-  ;($('title') as HTMLInputElement).value = tab?.title || ''
-  ;($('saveBtn') as HTMLButtonElement).onclick = async () => {
-    const btn = $('saveBtn') as HTMLButtonElement
-    if (btn.disabled) return
-    btn.disabled = true
-    const title = ($('title') as HTMLInputElement).value || tab?.title || tab?.url || ''
-    try {
-      const resp = await chrome.runtime.sendMessage({
-        type: 'saveCurrent',
-        url: tab?.url,
-        title,
-        tags: ($('tags') as HTMLInputElement).value,
-      })
-      $('savedMsg').textContent = resp.ok ? '已收藏 ✓' : resp.error || '失败'
-    } catch (e: any) {
-      $('savedMsg').textContent = e?.message || '失败'
-    } finally {
-      setTimeout(() => { $('savedMsg').textContent = ''; btn.disabled = false }, 800)
-    }
-  }
-}
-
 // instant local search over chrome.bookmarks (works offline)
 function initSearch() {
   const input = $('localSearch') as HTMLInputElement
@@ -131,7 +108,6 @@ $('optionsBtn').onclick = () => chrome.runtime.openOptionsPage()
 
 refreshStatus()
 checkConflict()
-initSave()
 initSearch()
 initSyncSettingsButton()
 

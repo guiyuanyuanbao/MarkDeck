@@ -98,14 +98,9 @@ async function api(method, p, body, cookie, csrf) {
   console.log('✓ popup search results:', results.length, results.slice(0, 2))
   await popupPage.screenshot({ path: 'C:/Users/admin/AppData/Local/Temp/md-ext-ui-shots/popup-search.png' })
 
-  // quick save via popup
-  await popupPage.fill('#title', 'UI 验证书签')
-  await popupPage.fill('#tags', '视觉')
-  await popupPage.click('#saveBtn')
-  await popupPage.waitForTimeout(900)
-  const saved = await popupPage.textContent('#savedMsg')
-  console.log('✓ quick save:', saved)
-  await popupPage.screenshot({ path: 'C:/Users/admin/AppData/Local/Temp/md-ext-ui-shots/popup-saved.png' })
+  // quick-save card was removed: bookmarking belongs to the browser's native star
+  const quickSaveGone = await popupPage.evaluate(() => !document.querySelector('#saveBtn') && !document.querySelector('#title'))
+  console.log(quickSaveGone ? '✓ quick-save card removed from popup' : '✗ quick-save card still present')
 
   // ---- dark theme options (web theme tokens mirror into extension vars) ----
   // the extension pages are always light; verify nothing overflows at 320px

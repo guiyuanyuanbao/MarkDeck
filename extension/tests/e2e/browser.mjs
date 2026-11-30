@@ -418,7 +418,7 @@ async function main() {
     purgeResp.status === 200 && srvClean && !titles.includes('待清除书签'),
     'purge=' + purgeResp.status + ' serverClean=' + srvClean + ' browserClean=' + !titles.includes('待清除书签'))
 
-  // ---- T16: popup UI — status, local search, quick save with tags ----
+  // ---- T16: popup UI — status, local search (quick-save card was removed) ----
   const popupPage = await context.newPage()
   await popupPage.goto(`chrome-extension://${extId}/popup.html`)
   await popupPage.waitForTimeout(800)
@@ -428,20 +428,8 @@ async function main() {
   await popupPage.waitForTimeout(500)
   const hits = await popupPage.$$eval('#searchResults a', as => as.map(a => a.textContent))
   log('T16b: popup local search finds bookmarks', hits.length >= 1, JSON.stringify(hits))
-  const saved = await popupPage.evaluate(async () =>
-    await chrome.runtime.sendMessage({
-      type: 'saveCurrent', url: 'https://popup.test/page', title: '快速收藏页', tags: 'e2e,popup测试',
-    }))
-  log('T16c: popup quick-save accepted', saved?.ok === true, JSON.stringify(saved))
-  await resync(sw)
-  await waitB(sw, async (bt, sn) => {
-    const n = sn.find(x => x.title === '快速收藏页')
-    return !!(n && Array.isArray(n.tags) && n.tags.includes('e2e') && n.tags.includes('popup测试'))
-  }, 8000)
-  const tagNode = (await serverNodes()).find(n => n.title === '快速收藏页')
-  log('T16d: quick-saved page on server with tags',
-    !!tagNode && tagNode.tags?.includes('e2e') && tagNode.tags?.includes('popup测试'),
-    JSON.stringify(tagNode?.tags))
+  const quickSaveGone = await popupPage.evaluate(() => !document.querySelector('#saveBtn') && !document.querySelector('#title'))
+  log('T16c: quick-save card removed (native bookmarking only)', quickSaveGone)
   await popupPage.close()
 
   // ---- T17: device revocation → extension must show unauthorized ----

@@ -80,9 +80,6 @@ async function resolveRoots(): Promise<ResolvedRoots> {
   cachedRoots = resolveRootsFromTree(tree)
   return cachedRoots
 }
-async function barRootId(): Promise<string> {
-  return (await resolveRoots()).barId
-}
 
 // toLocalTree: walk the scoped subtrees into the engine's flat LocalNode
 // list. Root buckets: bar carries parentId '', other carries isOtherRoot.
@@ -687,29 +684,6 @@ chrome.runtime.onMessage.addListener((msg: any, _sender, sendResponse) => {
       const url = isEdge ? 'edge://settings/profiles/sync' : 'chrome://settings/syncSetup'
       chrome.tabs.create({ url })
       sendResponse({ ok: true })
-    } else if (msg.type === 'saveCurrent') {
-      const cfg = await getConfig()
-      if (!cfg?.token) { sendResponse({ ok: false, error: 'not paired' }); return }
-      try {
-        const created = await chrome.bookmarks.create({
-          parentId: await barRootId(),
-          title: msg.title,
-          url: msg.url,
-        })
-        const tags = typeof msg.tags === 'string' && msg.tags.trim()
-          ? msg.tags.split(/[,，]/).map((t: string) => t.trim()).filter(Boolean)
-          : undefined
-        // tags ride the touch journal: reconcile picks them up when the
-        // created node is pushed (server apply carries tags on create)
-        if (tags?.length) {
-          const t = await getTouch()
-          t[created.id] = { at: Math.floor(Date.now() / 1000), tags }
-          await setTouch(t)
-        }
-        sendResponse({ ok: true })
-      } catch (e: any) {
-        sendResponse({ ok: false, error: e.message })
-      }
     }
   })()
   return true // async response
