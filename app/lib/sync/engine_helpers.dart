@@ -42,6 +42,24 @@ bool _localDiffers(LocalNode ln, ServerNode baseServer, TouchJournal touch, Stri
   return false;
 }
 
+// placement-only: the journal vouches a touch, but the row's CONTENT is
+// untouched — a reorder journal on the parent, a plain move (`at` only),
+// or any touch whose title/url still equal the base snapshot. Such a row
+// must never run the both-changed LWW branch: its touch timestamp would
+// out-race a concurrent remote rename and push the stale title back (the
+// recorded same-window rollback, docs/protocol.md 已知边界). Content
+// divergence there belongs to the server; the sweep re-asserts the
+// placement axis separately. TS engine: placementOnly() in reconcile.ts.
+bool _placementOnly(LocalNode ln, ServerNode baseServer, TouchJournal touch, String? localId) {
+  if (localId == null) return false;
+  final t = touch[localId];
+  if (t == null || t.at == 0) return false; // no touch: nothing vouched at all
+  if (t.removed) return false; // deletion is a content decision (LWW'd)
+  if (ln.title != baseServer.title) return false; // real edit
+  if (normBookmarkUrl(ln.url) != normBookmarkUrl(baseServer.url)) return false; // real edit
+  return true; // vouched, but content equal to base: placement only
+}
+
 // parent-equivalence for placement planning: the local parent matches the
 // server parent when the plan's bindings say so. Root buckets are
 // structural: '' ↔ bar-root, othersId ↔ other-root. UNDECIDABLE is not

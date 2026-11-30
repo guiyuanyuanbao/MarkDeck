@@ -233,6 +233,15 @@ SyncPlan planSync(PlanInput input) {
     final localChanged = ln != null
         ? _localDiffers(ln, bEntry.server, input.touch, localId)
         : true; // null binding = never placed
+    // a placement-only touch (reorder/move journal, content still equal to
+    // base) must NOT enter the both-changed LWW branch: its fresh timestamp
+    // would out-race a concurrent remote rename and push the stale title
+    // back (the recorded same-window rollback, docs/protocol.md 已知边界).
+    // The journal vouches PLACEMENT, not content — content belongs to the
+    // server (absorb below), the placement axis to the sweep. A real edit
+    // (title/url ≠ base, or a removal) keeps the full LWW treatment.
+    final rowPlacementOnly =
+        ln != null && _placementOnly(ln, bEntry.server, input.touch, localId);
 
     if (ln == null) {
       // STRUCTURAL GUARD FIRST: the canonical holder is not user data. A
@@ -291,16 +300,25 @@ SyncPlan planSync(PlanInput input) {
       stats.pushed++;
       continue;
     }
-    if (serverChanged && localChanged) {
+    if (serverChanged && localChanged && !rowPlacementOnly) {
       // both moved since base: LWW by timestamps (touch time vs server time)
       final t = _touchAt(input.touch, localId);
       if (t > sn.updatedAt) {
-        _pushLocalState(ctx, sn, ln, localId);
+        _pushLocalState(ctx, sn, ln, localId, baseServer: bEntry.server);
       } else {
         _planServerToLocal(ctx, sn, ln, localId, serverRank[sn.id] ?? 0);
       }
     } else if (serverChanged) {
+      // server moved on, or the local side is placement-only (content
+      // belongs to the server): absorb the server state into the app.
+      // The sweptParents set suppresses the position writeback when this
+      // same plan's sweep re-asserts the local order for the bucket.
       _planServerToLocal(ctx, sn, ln, localId, serverRank[sn.id] ?? 0);
+      // a placement-only row that genuinely moved cross-parent keeps its
+      // placement: push the parent axis (base-gating suppresses the
+      // content fields — only parentId/position ride). The empty-op guard
+      // skips rows whose placement matches the server.
+      if (rowPlacementOnly) _pushLocalState(ctx, sn, ln, localId, baseServer: bEntry.server);
     } else if (localChanged) {
       // Guard against re-pushing DOOMED updates: when the local touch is
       // STRICTLY OLDER than the server row, the local content is STALE —
@@ -311,7 +329,7 @@ SyncPlan planSync(PlanInput input) {
       if (t < sn.updatedAt) {
         _planServerToLocal(ctx, sn, ln, localId, serverRank[sn.id] ?? 0);
       } else {
-        _pushLocalState(ctx, sn, ln, localId);
+        _pushLocalState(ctx, sn, ln, localId, baseServer: bEntry.server);
       }
     } else {
       // convergence check: positions may still drift. Structurally bound
@@ -682,10 +700,21 @@ void _planPositionOnly(_Ctx ctx, ServerNode sn, LocalNode ln, String? localId, i
   }
 }
 
-// push the local node's content to the server. TITLE is always carried;
-// URL rides only on a real difference; position rides only on a parent
-// change (within-bucket slots belong to the sweep merge, which sees the
-// FULL local sequence).
+// push the local node's content to the server. A local MOVE must carry
+// the new parent's server id (the browser-only parentId → server id
+// translation runs through the binding maps). Content fields ride ONLY on
+// an actual difference from the BASE snapshot — a placement-only touch
+// (a reorder journal on the parent, a plain move) vouches no content
+// edit: carrying the local (stale) title here rolled back a concurrent
+// remote rename within the same LWW window (see docs/protocol.md
+// 「已知边界」). Omitted fields keep the server row's values (BatchOp
+// merges per-field), and the next reconcile converges the mirror onto
+// the remote rename through the content pass. A row with no base entry
+// (adoption path) has no three-way baseline: the upstream LWW gate
+// already decided the local side wins, so the original always-carry
+// semantics hold there. TITLE rides on a real base divergence; URL the
+// same; position rides only on a parent change (within-bucket slots
+// belong to the sweep merge, which sees the FULL local sequence).
 //
 // Parent resolution covers the STRUCTURAL roots: the app's synthetic bar
 // root ('root') maps to server '' and the other-bookmarks holder maps to
@@ -696,7 +725,7 @@ void _planPositionOnly(_Ctx ctx, ServerNode sn, LocalNode ln, String? localId, i
 // LocalMoves the row BACK into the old bucket — the user's move visibly
 // "bounces" one sync cycle after landing. (Extension never hits this: the
 // browser cannot move rows across the bar-root scope; the app can.)
-void _pushLocalState(_Ctx ctx, ServerNode sn, LocalNode ln, String? localId) {
+void _pushLocalState(_Ctx ctx, ServerNode sn, LocalNode ln, String? localId, {ServerNode? baseServer}) {
   final touchAt = _touchAt(ctx.touch, localId);
   final t = touchAt != 0 ? touchAt : ((ln.dateAdded ?? 0) > 0 ? ln.dateAdded! : DateTime.now().millisecondsSinceEpoch ~/ 1000);
   var localParentSid = ctx.reverse[ln.parentId];
@@ -708,15 +737,37 @@ void _pushLocalState(_Ctx ctx, ServerNode sn, LocalNode ln, String? localId) {
     }
   }
   final parentChanged = localParentSid != null && localParentSid != sn.parentId;
+  // Content fields ride ONLY on an actual difference from the BASE
+  // snapshot — a placement-only touch (reorder journal on the parent, a
+  // plain move) vouches no content edit: carrying the local (stale) title
+  // here rolled back a concurrent remote rename within the same LWW
+  // window (docs/protocol.md 已知边界). Omitted fields keep the server
+  // row's values (BatchOp merges per-field); the next reconcile converges
+  // the mirror onto the remote rename. No base entry (adoption path) = no
+  // three-way baseline: the upstream LWW gate decided the local side wins,
+  // so the original always-carry semantics hold there.
   final tags = ctx.touch[localId]?.tags;
-  final urlChanged = ln.url != null && normBookmarkUrl(ln.url) != normBookmarkUrl(sn.url);
+  final titleChanged = baseServer != null ? ln.title != baseServer.title : true;
+  final urlChanged = ln.url != null &&
+      (baseServer != null
+          ? normBookmarkUrl(ln.url) != normBookmarkUrl(baseServer.url)
+          : normBookmarkUrl(ln.url) != normBookmarkUrl(sn.url));
+  final hasTags = tags != null && tags.isNotEmpty;
+  // a placement-only touch on a parent whose bucket the sweep did NOT
+  // claim (drift == 0) plans an op with no content and no slot —
+  // semantically empty. Emitting it would burn the row's LWW clock for
+  // nothing and make `pushed` lie; skipping lets the content pass absorb
+  // the remote state (the touch is consumed below either way). A pending
+  // tags push is app-side content (the TS engine has no tags axis) and
+  // must always ride, so it exempts the op from the empty guard.
+  if (!titleChanged && !urlChanged && !parentChanged && !hasTags) return;
   ctx.serverOps.add(ServerOp.update(
     id: sn.id,
-    title: ln.title,
+    title: titleChanged ? ln.title : null,
     url: urlChanged ? ln.url : null,
     parentId: parentChanged ? localParentSid : null,
     position: parentChanged ? (ln.index + 1).toDouble() : null,
-    tags: (tags != null && tags.isNotEmpty) ? tags : null,
+    tags: hasTags ? tags : null,
     updatedAt: t,
     deviceId: ctx.deviceId,
     observedRevision: sn.revision,

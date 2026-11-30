@@ -372,7 +372,7 @@ void main() {
     expect(posOf(p, 'md-others'), isNull, reason: 'the holder is never a sweep target');
   });
 
-  test('A13: unchanged content but dragged — op carries the server-equal title (idempotent)', () {
+  test('A13: unchanged content but dragged — op carries NO title (placement-only touch)', () {
     final a = snA('a', 'url', 'A', url: 'https://a', position: 1, updatedAt: 1000);
     final b = snA('b', 'url', 'B', url: 'https://b', position: 2, updatedAt: 1000);
     final server = [a, b];
@@ -384,7 +384,7 @@ void main() {
     ];
     final p = planSync(inp(server: server, local: local, base: base, touch: {'b': TouchEntry(at: 1800)}));
     final bOp = p.serverOps.where((o) => o.op == 'update' && o.id == 'b').firstOrNull;
-    expect(bOp?.title, 'B', reason: 'equal to server: harmless, advances the LWW clock');
+    expect(bOp?.title, isNull, reason: 'unchanged vs base: content rides no further ops');
     expect(bOp?.url, isNull, reason: 'URL never rides an equal-value write');
     expect(bOp?.position, 1);
     // and the plan is not churny: server = bar order after apply

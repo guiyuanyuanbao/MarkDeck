@@ -467,6 +467,47 @@ void main() {
 
   // ---- helpers ----
 
+  group('same-window drag vs remote rename', () {
+    test('a journaled drag does NOT push the stale title back (the remote rename survives)', () {
+      // the recorded boundary (docs/protocol.md 已知边界): a reorder/move
+      // journal inside the same LWW second as a remote rename used to push
+      // the local stale title back — the rename was rolled back once.
+      final baseRow = sn('f1', 'folder', 'Work', updatedAt: 1000, revision: 3);
+      final base = makeBase([(baseRow, 'cf')]);
+      // server renamed the folder at 1500; the app still shows 'Work'
+      final serverNow =
+          ServerNode(id: 'f1', parentId: '', type: 'folder', title: 'Work2024', position: 1, revision: 4, updatedAt: 1500, deviceId: 'srv');
+      final local = [
+        ln('bar', 'folder', '书签栏'),
+        ln('cf', 'folder', 'Work', parentId: 'bar', index: 0),
+      ];
+      // a CHILD drag inside the folder journals the child (move) and the
+      // parent may carry a reordered flag — neither edits the folder's title
+      final p = planSync(input(server: [serverNow], local: local, base: base, touch: {'cf': TouchEntry(at: 1600, reordered: true)}));
+      // the push must NOT carry the stale title...
+      final op = p.serverOps.where((o) => o.op == 'update' && o.id == 'f1').firstOrNull;
+      expect(op?.title, isNull);
+      // ...and the app must absorb the remote rename via the content pass
+      expect(
+        p.chromeOps.whereType<LocalUpdate>().any((o) => o.localId == 'cf' && o.title == 'Work2024'),
+        isTrue,
+      );
+    });
+
+    test('a real local edit in the same window still pushes its title (edit ≠ placement)', () {
+      final baseRow = sn('b1', 'url', 'Base', url: 'https://x', updatedAt: 1000);
+      final base = makeBase([(baseRow, 'c1')]);
+      final serverNow = ServerNode(id: 'b1', parentId: '', type: 'url', title: 'Server edit', url: 'https://x', position: 1, revision: baseRow.revision + 1, updatedAt: 1500, deviceId: 'srv');
+      final local = [ln('c1', 'url', 'Local edit', url: 'https://x')];
+      final p = planSync(input(server: [serverNow], local: local, base: base, touch: {'c1': TouchEntry(at: 1800, title: 'Local edit')}));
+      expect(p.serverOps, hasLength(1));
+      expect(p.serverOps.first.op, 'update');
+      expect(p.serverOps.first.title, 'Local edit');
+      expect(p.serverOps.first.updatedAt, 1800);
+      expect(p.chromeOps, isEmpty);
+    });
+  });
+
   group('helpers', () {
     test('normBookmarkUrl strips trailing slashes and lowercases', () {
       expect(normBookmarkUrl('https://X.com/'), 'https://x.com');
