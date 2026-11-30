@@ -153,7 +153,14 @@ jobs:
         working-directory: app
         env:
           VER: ${{ needs.version.outputs.version }}
+          MARKDECK_SIGNING_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          MARKDECK_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          MARKDECK_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MARKDECK_SIGNING_KEY_ALIAS: markdeck
         run: |
+          if [ -z "$MARKDECK_SIGNING_KEYSTORE_B64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_B64 secret not set — APK falls back to debug signing (upgrades across CI builds will be blocked by Android)"
+          fi
           MAJOR=$(echo "$VER" | cut -d. -f1)
           MINOR=$(echo "$VER" | cut -d. -f2)
           PATCH=$(echo "$VER" | cut -d. -f3)
