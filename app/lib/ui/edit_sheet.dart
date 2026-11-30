@@ -81,9 +81,16 @@ class _EditSheetState extends State<_EditSheet> {
     super.dispose();
   }
 
+  String? _titleError;
+
   Future<void> _save() async {
     final title = _title.text.trim();
-    if (title.isEmpty) return;
+    if (title.isEmpty) {
+      // silent no-op read as a dead button: surface the reason
+      setState(() => _titleError = '标题不能为空');
+      return;
+    }
+    setState(() => _titleError = null);
     final e = widget.existing;
     final controller = Provider.of<AppController>(context, listen: false);
     if (e == null) {
@@ -196,7 +203,14 @@ class _EditSheetState extends State<_EditSheet> {
           TextField(
             controller: _title,
             autofocus: true,
-            decoration: const InputDecoration(labelText: '标题', border: OutlineInputBorder()),
+            onChanged: (_) {
+              if (_titleError != null) setState(() => _titleError = null);
+            },
+            decoration: InputDecoration(
+              labelText: '标题',
+              border: const OutlineInputBorder(),
+              errorText: _titleError,
+            ),
           ),
           const SizedBox(height: 12),
           if (!_isFolder) ...[

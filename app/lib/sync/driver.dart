@@ -338,9 +338,10 @@ class SyncDriver {
     // lands mid-cycle (user edit while the reconcile is in flight) arrives
     // after _loadTouch() snapshotted — a blanket delete would destroy its
     // LWW voucher and the next plan would absorb the server state over the
-    // user's edit (silent revert). Rows planned removed keep their tombstone
-    // entry too (removed rows aren't in the mirror to re-diff; the entry
-    // dies with the next full pass-2 consume).
+    // user's edit (silent revert). Removal tombstones are cleared with the
+    // rest: if the delete push won, the row is gone server-side too (pass-2
+    // handles the base entry); if it lost, the recreate-from-server path
+    // converges the mirror without a stale tombstone blocking it.
     final loadedTouchIds = touch.keys.toList();
     if (loadedTouchIds.isNotEmpty) {
       await (db.delete(db.touches)..where((t) => t.id.isIn(loadedTouchIds))).go();

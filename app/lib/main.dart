@@ -149,6 +149,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _app.tagFilterRequest.removeListener(_onTagFilterRequest);
     _shareSub?.cancel();
+    // drop the share handler: HomeShell unmounts on unpair — a stale
+    // closure must not answer the next cold-start share
+    _method.setMethodCallHandler(null);
     super.dispose();
   }
 
