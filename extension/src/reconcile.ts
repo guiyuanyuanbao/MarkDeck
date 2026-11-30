@@ -330,17 +330,26 @@ export function planSync(input: PlanInput): SyncPlan {
           continue
         }
       }
-      // folders: adopt a same-title unbound folder under the same bound
+      // folders: adopt same-title unbound folder(s) under the same bound
       // parent (two rebuilds must converge on one folder shell, v0.0.20).
       // Server top-level ('') resolves to the local bar bucket.
-      // NOT for freshly-journaled local folders on a PAIRED device: an
-      // unbound folder with a touch NEWER than the server row is this
-      // device's own pending create (two devices racing same-title
+      // DUPLICATE-SAFE (N-to-N): historical storms leave multiple copies of
+      // a same-title folder on BOTH sides; the old same.length===1 rule
+      // aborted adoption then — every unbound copy re-pushed as a create
+      // each reconcile (the 2026-11-30 22:45 folder storm: a reinstall
+      // re-pair against a server holding 2-3 copies grew them further).
+      // Pair candidates deterministically instead: both sides sorted by
+      // (index/position, id) and matched pairwise — k-th server row adopts
+      // the k-th local copy, extras on either side still push/create
+      // (remaining divergence is the duplicate-merge tool's job, not this
+      // pass's). NOT for freshly-journaled local folders on a PAIRED
+      // device: an unbound folder with a touch NEWER than the server row
+      // is this device's own pending create (two devices racing same-title
       // folders) — adopting it would swallow the second device's create
-      // into the first device's row. Adoption only claims rows the
-      // server already held. On a FIRST pair (base === null) every local
-      // node is pre-pair content being IMPORTED: its touch predates any
-      // server knowledge, so touch must NOT block adoption there.
+      // into the first device's row. Adoption only claims rows the server
+      // already held. On a FIRST pair (base === null) every local node is
+      // pre-pair content being IMPORTED: its touch predates any server
+      // knowledge, so touch must NOT block adoption there.
       if (sn.type === 'folder') {
         const parentLid = sn.parentId === '' && barRootLocal
           ? barRootLocal.id
@@ -350,13 +359,21 @@ export function planSync(input: PlanInput): SyncPlan {
         if (parentLid) {
           const sibs = localChildren.get(parentLid) || []
           const same = sibs.filter((s) => s.type === 'folder' && s.title === sn.title && !reverse.has(s.id))
-          const cand = same.length === 1 ? same[0] : undefined
-          const candTouch = cand ? touchAt(touch, cand.id) : 0
-          const serverNewer = sn.updatedAt > candTouch
-          const pendingOwnCreate = base !== null && cand !== undefined && !!touch[cand.id] && !serverNewer
-          if (cand && !pendingOwnCreate) {
-            adoptBinding(ctx, sn.id, cand, normBookmarkUrl(cand.url))
-            continue
+          if (same.length > 0) {
+            // deterministic peer index for this server row among the
+            // sibling rows of the same title (order by position, then id —
+            // stable across reconciles): k-th row ↔ k-th local copy
+            const peers = (serverChildren.get(sn.parentId) || []).filter((x) => x.type === 'folder' && x.title === sn.title)
+            peers.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1))
+            const k = peers.findIndex((x) => x.id === sn.id)
+            const cand = (k >= 0 ? same[k] : undefined) ?? (same.length === 1 ? same[0] : undefined)
+            const candTouch = cand ? touchAt(touch, cand.id) : 0
+            const serverNewer = sn.updatedAt > candTouch
+            const pendingOwnCreate = base !== null && cand !== undefined && !!touch[cand.id] && !serverNewer
+            if (cand && !pendingOwnCreate) {
+              adoptBinding(ctx, sn.id, cand, normBookmarkUrl(cand.url))
+              continue
+            }
           }
         }
       }

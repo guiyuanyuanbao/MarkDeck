@@ -398,6 +398,61 @@ describe('same-window drag vs remote rename', () => {
   })
 })
 
+// ---- duplicate-folder storm (2026-11-30 22:45 incident) ----
+
+describe('folder adoption with pre-existing duplicates', () => {
+  const serverPair = (f1Parent: string) => [
+    sn({ id: 'row1', parentId: f1Parent, type: 'folder', title: 'Dup', position: 1, updatedAt: 1000, revision: 10 }),
+    sn({ id: 'row2', parentId: f1Parent, type: 'folder', title: 'Dup', position: 9, updatedAt: 900, revision: 11 }),
+  ]
+  const localPair = (f1Lid: string) => [
+    ln({ id: 'bar', type: 'folder', title: '书签栏' }),
+    ln({ id: 'cf', type: 'folder', title: 'F', parentId: 'bar', index: 0 }),
+    ln({ id: 'd1', type: 'folder', title: 'Dup', parentId: f1Lid, index: 0 }),
+    ln({ id: 'd2', type: 'folder', title: 'Dup', parentId: f1Lid, index: 1 }),
+  ]
+  const f1 = sn({ id: 'f1', type: 'folder', title: 'F', updatedAt: 900, revision: 3 })
+  const base = makeBase([{ server: f1, localId: 'cf' }])
+
+  it('N-to-N: two server copies adopt two local copies pairwise (no new creates)', () => {
+    const p = planSync(input({ server: [f1, ...serverPair('f1')], local: localPair('cf'), base }))
+    expect(p.serverOps.filter((o) => o.op === 'create')).toHaveLength(0)
+    expect(p.newBaseEntries['row1'].localId).toBeTruthy()
+    expect(p.newBaseEntries['row2'].localId).toBeTruthy()
+    // deterministic pairing: row1(k=0) ↔ d1, row2(k=1) ↔ d2
+    expect(p.newBaseEntries['row1'].localId).toBe('d1')
+    expect(p.newBaseEntries['row2'].localId).toBe('d2')
+  })
+
+  it('first pair (no base) with 2-vs-2 duplicates: pairwise adopt, no pushes', () => {
+    const p = planSync(input({ server: [f1, ...serverPair('f1')], local: localPair('cf'), base: null }))
+    expect(p.serverOps.filter((o) => o.op === 'create')).toHaveLength(0)
+    expect(p.chromeOps.filter((o) => o.kind === 'create')).toHaveLength(0)
+  })
+
+  it('first pair with 1-vs-2 (fewer local copies): server extras create locally, nothing pushed', () => {
+    const local = [ln({ id: 'bar', type: 'folder', title: '书签栏' }), ln({ id: 'd1', type: 'folder', title: 'Dup', parentId: 'bar', index: 0 })]
+    const p = planSync(input({ server: [...serverPair('')], local, base: null }))
+    // both server rows bind or create locally; the device never pushes a duplicate
+    expect(p.serverOps).toHaveLength(0)
+    expect(p.newBaseEntries['row1'].localId).toBe('d1')
+  })
+
+  it('racing same-title folders on a paired device keep the pendingOwnCreate guard', () => {
+    // A paired already (base>0); user created Dup locally at 1800; server
+    // row (another device's create) landed at 1900 — newer → absorb, and
+    // the local journaled copy must NOT be re-pushed as a second create.
+    const local = [
+      ln({ id: 'bar', type: 'folder', title: '书签栏' }),
+      ln({ id: 'd1', type: 'folder', title: 'Dup', parentId: 'bar', index: 0 }),
+    ]
+    const serverRow = sn({ id: 'row1', type: 'folder', title: 'Dup', updatedAt: 1900, revision: 10 })
+    const p = planSync(input({ server: [serverRow], local, base, touch: { d1: { at: 1800 } } }))
+    expect(p.serverOps.filter((o) => o.op === 'create')).toHaveLength(0)
+    expect(p.newBaseEntries['row1'].localId).toBe('d1')
+  })
+})
+
 // ---- helpers exposed ----
 
 describe('helpers', () => {
