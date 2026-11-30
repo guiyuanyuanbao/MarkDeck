@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MarkDeck 同步",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "MarkDeck 自托管书签同步服务配套插件：双向同步、离线可用。",
   "permissions": [
     "bookmarks",

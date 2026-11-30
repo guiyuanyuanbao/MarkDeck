@@ -53,7 +53,10 @@ class BookmarkStore {
     const { parentId = '1', title = '', url, index } = args
     const parent = this.nodes.get(parentId)
     if (!parent) throw new Error('parent missing: ' + parentId)
-    const node = { id: String(nextId++), parentId, title, url, index: index ?? parent.children.length, dateAdded: Date.now() }
+    // folders in the REAL chrome tree always carry a children array (the
+    // engine walks it, and creating a child inside must not crash) — the
+    // sandbox previously omitted it, breaking folder-with-children scenarios
+    const node = { id: String(nextId++), parentId, title, url, children: url ? undefined : [], index: index ?? parent.children.length, dateAdded: Date.now() }
     if (index === undefined) parent.children.push(node)
     else parent.children.splice(index, 0, node)
     this.nodes.set(node.id, node)
