@@ -196,8 +196,14 @@ SyncPlan planSync(PlanInput input) {
           continue;
         }
       }
-      // folders: adopt a same-title unbound folder under the same bound
-      // parent (two rebuilds converge on one folder shell). NOT for
+      // folders: adopt same-title unbound folder(s) under the same bound
+      // parent (two rebuilds converge on one folder shell). DUPLICATE-SAFE
+      // (N-to-N, mirrors the TS engine): historical storms leave multiple
+      // same-title copies on BOTH sides; the old same.length==1 rule
+      // aborted adoption then — every unbound copy re-pushed as a create
+      // each reconcile (the 2026-11-30 folder storm). Pair candidates
+      // deterministically: both sides sorted by (index/position, id),
+      // k-th server row adopts the k-th local copy. NOT for
       // freshly-journaled local folders on a PAIRED device (pending own
       // create racing another device's create). On a FIRST pair
       // (base == null) every local node is pre-pair content being
@@ -213,14 +219,25 @@ SyncPlan planSync(PlanInput input) {
           final same = sibs
               .where((s) => s.type == 'folder' && s.title == sn.title && !reverse.containsKey(s.id))
               .toList();
-          final cand = same.length == 1 ? same.first : null;
-          final candTouch = cand != null ? _touchAt(input.touch, cand.id) : 0;
-          final serverNewer = sn.updatedAt > candTouch;
-          final pendingOwnCreate =
-              base != null && cand != null && input.touch[cand.id] != null && !serverNewer;
-          if (cand != null && !pendingOwnCreate) {
-            _adoptBinding(ctx, sn.id, cand, normBookmarkUrl(cand.url));
-            continue;
+          if (same.isNotEmpty) {
+            final peers = (serverChildren[sn.parentId] ?? const <ServerNode>[])
+                .where((x) => x.type == 'folder' && x.title == sn.title)
+                .toList()
+              ..sort((a, b) {
+                final c = a.position.compareTo(b.position);
+                if (c != 0) return c;
+                return a.id.compareTo(b.id);
+              });
+            final k = peers.indexWhere((x) => x.id == sn.id);
+            final cand = (k >= 0 && k < same.length ? same[k] : null) ?? (same.length == 1 ? same.first : null);
+            final candTouch = cand != null ? _touchAt(input.touch, cand.id) : 0;
+            final serverNewer = sn.updatedAt > candTouch;
+            final pendingOwnCreate =
+                base != null && cand != null && input.touch[cand.id] != null && !serverNewer;
+            if (cand != null && !pendingOwnCreate) {
+              _adoptBinding(ctx, sn.id, cand, normBookmarkUrl(cand.url));
+              continue;
+            }
           }
         }
       }

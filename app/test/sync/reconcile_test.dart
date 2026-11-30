@@ -508,6 +508,58 @@ void main() {
     });
   });
 
+  group('folder adoption with pre-existing duplicates', () {
+    // mirrors extension/tests/reconcile.test.ts (2026-11-30 storm fix)
+    (ServerNode, ServerNode) serverPair(String f1Parent) {
+      final row1 = ServerNode(id: 'row1', parentId: f1Parent, type: 'folder', title: 'Dup', position: 1, revision: 10, updatedAt: 1000, deviceId: 'srv');
+      final row2 = ServerNode(id: 'row2', parentId: f1Parent, type: 'folder', title: 'Dup', position: 9, revision: 11, updatedAt: 900, deviceId: 'srv');
+      return (row1, row2);
+    }
+
+    List<LocalNode> localPair(String f1Lid) => [
+          ln('bar', 'folder', '书签栏'),
+          ln('cf', 'folder', 'F', parentId: 'bar', index: 0),
+          ln('d1', 'folder', 'Dup', parentId: f1Lid, index: 0),
+          ln('d2', 'folder', 'Dup', parentId: f1Lid, index: 1),
+        ];
+    final f1 = sn('f1', 'folder', 'F', updatedAt: 900, revision: 3);
+    final base = makeBase([(f1, 'cf')]);
+
+    test('N-to-N: two server copies adopt two local copies pairwise (no new creates)', () {
+      final (row1, row2) = serverPair('f1');
+      final p = planSync(input(server: [f1, row1, row2], local: localPair('cf'), base: base));
+      expect(p.serverOps.where((o) => o.op == 'create'), isEmpty);
+      expect(p.newBaseEntries['row1']!.localId, 'd1');
+      expect(p.newBaseEntries['row2']!.localId, 'd2');
+    });
+
+    test('first pair (no base) with 2-vs-2 duplicates: pairwise adopt, no pushes', () {
+      final (row1, row2) = serverPair('f1');
+      final p = planSync(input(server: [f1, row1, row2], local: localPair('cf'), base: null));
+      expect(p.serverOps.where((o) => o.op == 'create'), isEmpty);
+      expect(p.chromeOps.whereType<LocalCreate>(), isEmpty);
+    });
+
+    test('first pair with 1-vs-2 (fewer local copies): server extras create locally, nothing pushed', () {
+      final (row1, row2) = serverPair('');
+      final local = [ln('bar', 'folder', '书签栏'), ln('d1', 'folder', 'Dup', parentId: 'bar', index: 0)];
+      final p = planSync(input(server: [row1, row2], local: local, base: null));
+      expect(p.serverOps, isEmpty);
+      expect(p.newBaseEntries['row1']!.localId, 'd1');
+    });
+
+    test('racing same-title folders on a paired device keep the pendingOwnCreate guard', () {
+      final local = [
+        ln('bar', 'folder', '书签栏'),
+        ln('d1', 'folder', 'Dup', parentId: 'bar', index: 0),
+      ];
+      final serverRow = ServerNode(id: 'row1', parentId: '', type: 'folder', title: 'Dup', position: 1, revision: 10, updatedAt: 1900, deviceId: 'srv');
+      final p = planSync(input(server: [serverRow], local: local, base: base, touch: {'d1': TouchEntry(at: 1800)}));
+      expect(p.serverOps.where((o) => o.op == 'create'), isEmpty);
+      expect(p.newBaseEntries['row1']!.localId, 'd1');
+    });
+  });
+
   group('helpers', () {
     test('normBookmarkUrl strips trailing slashes and lowercases', () {
       expect(normBookmarkUrl('https://X.com/'), 'https://x.com');
