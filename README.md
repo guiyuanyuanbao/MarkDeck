@@ -204,7 +204,7 @@ docker compose up -d
 
 **同步协议**：服务端为唯一事实源，全局单调修订号。各端对账引擎按三份树（base 快照 / 服务端树 / 本地树）计算差异，一次 `GET /api/sync/tree` 拉取全量状态、一次 `POST /api/sync/apply` 批量提交变更（单事务，服务端 LWW 裁决后返回权威状态）。排序是协议的一部分：拖拽端整桶重写 `position` 后由引擎推送 position-only 更新，其余端按 rank 吸收。WebSocket 广播 `{"t":"rev","rev":M}` 触发对账，1 分钟兜底轮询。协议细节见 [docs/protocol.md](docs/protocol.md)。
 
-插件与 App 的对账引擎是逐场景差分测试的同一套逻辑（Dart 移植自 TS，golden 契约夹具三端共享），单端升级不会静默破坏协议。
+插件与 App 的对账引擎是逐场景差分测试的同一套逻辑（Dart 移植自 TS，golden 契约夹具三端共享），单端升级不会静默破坏协议。冲突裁决按轴分离：内容轴（标题/URL）以「相对上次快照的真实差异」为准推送，拖拽/移动等放置类操作只主张位置轴——同秒窗口内的远端改名不会被本地陈旧内容回滚。
 
 ## 🔨 从源码构建
 
@@ -236,8 +236,8 @@ flutter build apk --release --build-name="$(cat ../VERSION)"    # 版本号随�
 ```bash
 cd server    && go test ./... && golangci-lint run   # 后端：23 个测试文件（lint 门禁见 server/.golangci.yml）
 cd web       && npm run lint && npm run typecheck && npm test && npm run build   # 前端 vitest
-cd extension && npm run lint && npm test && npm run build   # 插件单测 + 20 套件 E2E
-cd app       && flutter analyze && flutter test       # Android（含差分引擎比对与排序回归矩阵）
+cd extension && npm run lint && npm test && npm run build   # 插件单测（6 套件 / 73 用例）+ 20 套件 E2E
+cd app       && flutter analyze && flutter test       # Android：134 用例（含差分引擎比对与排序回归矩阵）
 ```
 
 CI（GitHub Actions）在每个 push 到 `main` 时跑全链路：四端 lint + 测试 → 自动提升补丁版本 → 多架构 Docker 镜像推 GHCR → 插件 zip / Android APK / 三平台二进制发 GitHub Release。详见 [VERSIONING.md](VERSIONING.md)。
@@ -270,7 +270,6 @@ push 到 `main` → CI 四端测试通过 → `VERSION` 补丁自动 +1 并打 t
 
 ## ⚠️ 已知边界
 
-- 同一秒内的「父文件夹重排序 + 远端改名」可能使改名被回滚一次（需 TS/Dart 引擎协同修复，详见 [docs/protocol.md](docs/protocol.md)「已知边界」）
 - 移动端为 Android APK 侧载分发，未上架应用商店
 - 不支持 Firefox / Safari / iOS
 
