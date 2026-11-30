@@ -24,6 +24,13 @@ class _AdminScreenState extends State<AdminScreen> {
 
   AppController get _app => context.read<AppController>();
 
+  @override
+  void dispose() {
+    _password.dispose();
+    _totp.dispose();
+    super.dispose();
+  }
+
   Future<void> _login() async {
     setState(() {
       _busy = true;

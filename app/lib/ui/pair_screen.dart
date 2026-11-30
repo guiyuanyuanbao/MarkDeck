@@ -24,6 +24,13 @@ class _PairScreenState extends State<PairScreen> {
       _server.text.trim().startsWith('http://') || _server.text.trim().startsWith('https://');
   bool get _codeValid => RegExp(r'^\d{6}$').hasMatch(_code.text.trim());
 
+  @override
+  void dispose() {
+    _server.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
   Future<void> _pair() async {
     setState(() {
       _busy = true;

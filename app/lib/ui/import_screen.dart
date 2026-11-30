@@ -25,6 +25,12 @@ class _ImportScreenState extends State<ImportScreen> {
   AppController get _app => context.read<AppController>();
 
   @override
+  void dispose() {
+    _folderName.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = MdTheme.of(context);
     return Scaffold(
@@ -154,27 +160,31 @@ class _ImportScreenState extends State<ImportScreen> {
     if (html.trim().isEmpty) {
       // no clipboard HTML: let the user paste in a dialog
       final c = TextEditingController();
-      if (!mounted) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('粘贴书签 HTML'),
-          content: SizedBox(
-            width: 320,
-            child: TextField(
-              controller: c,
-              maxLines: 8,
-              decoration: const InputDecoration(hintText: '<!DOCTYPE NETSCAPE-...>'),
+      try {
+        if (!mounted) return;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('粘贴书签 HTML'),
+            content: SizedBox(
+              width: 320,
+              child: TextField(
+                controller: c,
+                maxLines: 8,
+                decoration: const InputDecoration(hintText: '<!DOCTYPE NETSCAPE-...>'),
+              ),
             ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('导入')),
+            ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('导入')),
-          ],
-        ),
-      );
-      if (ok != true) return;
-      html = c.text;
+        );
+        if (ok != true) return;
+        html = c.text;
+      } finally {
+        c.dispose();
+      }
     }
     if (html.trim().isEmpty) return;
     if (!mounted) return;

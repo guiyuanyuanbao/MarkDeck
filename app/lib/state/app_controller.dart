@@ -193,6 +193,9 @@ class AppController extends ChangeNotifier {
     await db.delete(db.baseEntries).go();
     await db.delete(db.touches).go();
     await db.setMetaInt('head', 0);
+    // a stale tag-filter request (set from the tags tab, never consumed
+    // before unpair) would auto-apply on the next pair's first browse
+    tagFilterRequest.value = null;
   }
 
   /// Unpair (settings: leave the sync set locally).

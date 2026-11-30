@@ -91,25 +91,29 @@ class TagsScreen extends StatelessWidget {
   /// 重命名（输入已有标签名即合并）— 原 web/app 语义原样保留
   Future<void> _rename(BuildContext context, String oldName) async {
     final c = TextEditingController(text: oldName);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('重命名标签'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: '新名称（输入已有标签名即合并）'),
+    try {
+      final result = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('重命名标签'),
+          content: TextField(
+            controller: c,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: '新名称（输入已有标签名即合并）'),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('确定')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('确定')),
-        ],
-      ),
-    );
-    if (result == null || result.isEmpty || result == oldName) return;
-    if (!context.mounted) return;
-    await _postRename(context, oldName, result,
-        success: (n) => '已重命名（影响 $n 个书签）');
+      );
+      if (result == null || result.isEmpty || result == oldName) return;
+      if (!context.mounted) return;
+      await _postRename(context, oldName, result,
+          success: (n) => '已重命名（影响 $n 个书签）');
+    } finally {
+      c.dispose();
+    }
   }
 
   /// 合并：选目标标签（列出现有标签），重命名 onto 目标 — 与 web merge 同语义

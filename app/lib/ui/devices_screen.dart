@@ -32,6 +32,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
     _loadDevices();
   }
 
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadDevices() async {
     setState(() {
       _authRequired = false;
@@ -39,6 +45,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     });
     try {
       final r = await _app.client.get('/api/devices') as Map<String, dynamic>;
+      if (!mounted) return; // popped mid-fetch
       setState(() => _devices = (r['devices'] as List? ?? []).cast<Map<String, dynamic>>());
     } on ApiException catch (e) {
       if (e.isAuth) {
