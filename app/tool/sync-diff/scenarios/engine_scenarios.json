@@ -152,4 +152,25 @@
     },
     "touch": {}
   }
+,
+  {
+    "name": "placement-only drag vs same-window remote rename (boundary fix)",
+    "deviceId": "dev-1",
+    "now": 2000,
+    "server": [
+      { "id": "f1", "parentId": "", "type": "folder", "title": "Work2024", "position": 1, "revision": 104, "updatedAt": 1500, "deviceId": "web" }
+    ],
+    "local": [
+      { "id": "bar", "parentId": "", "type": "folder", "title": "书签栏", "index": 0 },
+      { "id": "cf", "parentId": "bar", "type": "folder", "title": "Work", "index": 0 }
+    ],
+    "base": {
+      "head": 500,
+      "othersId": "md-others",
+      "entries": {
+        "f1": { "server": { "id": "f1", "parentId": "", "type": "folder", "title": "Work", "position": 1, "revision": 103, "updatedAt": 1000, "deviceId": "web" }, "localId": "cf", "appliedAt": 0 }
+      }
+    },
+    "touch": { "cf": { "at": 1600, "reordered": true } }
+  }
 ]

@@ -5,9 +5,8 @@
     {
       "op": "update",
       "id": "b1",
-      "title": "B",
       "position": 1,
-      "updatedAt": 1800,
+      "updatedAt": 2000,
       "deviceId": "dev-1",
       "observedRevision": 121
     },
@@ -57,7 +56,7 @@
     "chromeMoves": 0,
     "chromeRemoves": 0,
     "adopted": 0,
-    "pushed": 1,
+    "pushed": 0,
     "positionPushes": 2
   }
 }

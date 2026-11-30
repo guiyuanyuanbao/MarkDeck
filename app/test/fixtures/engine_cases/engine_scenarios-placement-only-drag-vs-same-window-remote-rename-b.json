@@ -1,0 +1,37 @@
+{
+  "scenario": "placement-only drag vs same-window remote rename (boundary fix)",
+  "chromeOps": [
+    {
+      "kind": "update",
+      "serverId": "f1",
+      "localId": "cf",
+      "title": "Work2024"
+    }
+  ],
+  "serverOps": [],
+  "newBase": {
+    "f1": {
+      "server": {
+        "id": "f1",
+        "parentId": "",
+        "type": "folder",
+        "title": "Work2024",
+        "position": 1,
+        "revision": 104,
+        "updatedAt": 1500,
+        "deviceId": "web"
+      },
+      "localId": "cf"
+    }
+  },
+  "stats": {
+    "planned": 1,
+    "chromeCreates": 0,
+    "chromeUpdates": 1,
+    "chromeMoves": 0,
+    "chromeRemoves": 0,
+    "adopted": 0,
+    "pushed": 0,
+    "positionPushes": 0
+  }
+}
