@@ -367,6 +367,14 @@ export function planSync(input: PlanInput): SyncPlan {
     // row existed in base: three-way compare
     const serverChanged = !serverEq(bEntry.server, sn)
     const localChanged = ln ? localDiffers(ln, bEntry.server, touch, localId as string) : true // null binding = never placed
+    // a placement-only touch (reorder/move journal, content still equal to
+    // base) must NOT enter the both-changed LWW branch: its fresh timestamp
+    // would out-race a concurrent remote rename and push the stale title
+    // back (the recorded same-window rollback, docs/protocol.md 已知边界).
+    // The journal vouches PLACEMENT, not content — content belongs to the
+    // server (absorb below), the placement axis to the sweep. A real edit
+    // (title/url ≠ base, or a removal) keeps the full LWW treatment.
+    const rowPlacementOnly = ln ? placementOnly(ln, bEntry.server, touch, localId as string) : false
 
     if (!ln) {
       // the chrome node is gone. Distinguish WHY:
@@ -423,18 +431,27 @@ export function planSync(input: PlanInput): SyncPlan {
       stats.pushed++
       continue
     }
-    if (serverChanged && localChanged) {
+    if (serverChanged && localChanged && !rowPlacementOnly) {
       // both moved since base: LWW by timestamps (touch time vs server time)
       const t = touchAt(touch, localId ?? undefined)
       if (t > sn.updatedAt) {
         // local edit is newer: push local state
-        pushLocalState(ctx, sn, ln, localId as string)
+        pushLocalState(ctx, sn, ln, localId as string, bEntry.server)
       } else {
         // server is newer (or tie): apply server state to the browser
         planServerToLocal(ctx, sn, ln, localId as string, serverRank.get(sn.id) ?? 0)
       }
     } else if (serverChanged) {
+      // server moved on, or the local side is placement-only (content
+      // belongs to the server): absorb the server state into the browser.
+      // The sweptParents set suppresses the position writeback when this
+      // same plan's sweep re-asserts the local order for the bucket.
       planServerToLocal(ctx, sn, ln, localId as string, serverRank.get(sn.id) ?? 0)
+      // a placement-only row that genuinely moved cross-parent keeps its
+      // placement: push the parent axis (pushLocalState base-gates the
+      // content fields off — only parentId/position ride). The empty-op
+      // guard skips rows whose placement matches the server.
+      if (rowPlacementOnly) pushLocalState(ctx, sn, ln, localId as string, bEntry.server)
     } else if (localChanged) {
       // Guard against re-pushing DOOMED updates: a previous round may have
       // pushed this edit and lost the LWW race (base advanced past the
@@ -450,7 +467,7 @@ export function planSync(input: PlanInput): SyncPlan {
       if (t < sn.updatedAt) {
         planServerToLocal(ctx, sn, ln, localId as string, serverRank.get(sn.id) ?? 0)
       } else {
-        pushLocalState(ctx, sn, ln, localId as string)
+        pushLocalState(ctx, sn, ln, localId as string, bEntry.server)
       }
     } else {
       // convergence check: positions may still drift (e.g. index churn on
@@ -755,6 +772,23 @@ function localDiffers(ln: LocalNode, baseServer: ServerNode, touch: TouchJournal
   return false // title/url equal and no touch: treat as unchanged (position drift handled by planPositionOnly)
 }
 
+// placement-only: the journal vouches a touch, but the row's CONTENT is
+// untouched — a reorder journal on the parent, a plain move (`at` only),
+// or any touch whose title/url still equal the base snapshot. Such a row
+// must never run the both-changed LWW branch: its touch timestamp would
+// out-race a concurrent remote rename and push the stale title back (the
+// recorded same-window rollback, docs/protocol.md 已知边界). Content
+// divergence there belongs to the server; the sweep re-asserts the
+// placement axis separately.
+function placementOnly(ln: LocalNode, baseServer: ServerNode, touch: TouchJournal, localId: string): boolean {
+  const t = touch[localId]
+  if (!t?.at) return false // no touch: nothing vouched at all
+  if (t.removed) return false // deletion is a content decision (LWW'd)
+  if (ln.title !== baseServer.title) return false // real edit
+  if (normBookmarkUrl(ln.url) !== normBookmarkUrl(baseServer.url)) return false // real edit
+  return true // vouched, but content equal to base: placement only
+}
+
 // parent-equivalence for placement planning: the browser parent (chrome id)
 // matches the server parent (server id) when the plan's bindings say so.
 // The two root buckets are structural: '' ↔ bar-root chrome id, othersId ↔
@@ -858,31 +892,38 @@ function planPositionOnly(ctx: Ctx, sn: ServerNode, ln: LocalNode, localId: stri
 // push the local node's content to the server. A local MOVE must carry
 // the new parent's server id (the browser-only parentId → server id
 // translation runs through the binding maps). Content fields ride ONLY on
-// an actual
-// difference — a pure drag/move journal must never rewrite the server's
-// title/url (a sibling edited elsewhere concurrently would be clobbered
-// by an identical-value write that still bumps the row's LWW clock).
+// an actual difference from the BASE snapshot — a placement-only touch
+// (a reorder journal on the parent, a plain move) vouches no content
+// edit: carrying the local (stale) title here rolled back a concurrent
+// remote rename within the same LWW window (see docs/protocol.md
+// 「已知边界」). Omitted fields keep the server row's values (BatchOp
+// merges per-field), and the next reconcile converges the mirror onto
+// the remote rename through the content pass. A row with no base entry
+// (adoption path) has no three-way baseline: the upstream LWW gate
+// already decided the local side wins, so the original always-carry
+// semantics hold there.
 // The browser index rides along as the server position when the row's
-// parent bucket is being re-ordered by this plan's sweep and the row's
-// rank disagrees with its browser index.
-function pushLocalState(ctx: Ctx, sn: ServerNode, ln: LocalNode, localId: string) {
+// parent changed (the row moved buckets — its slot is meaningless in
+// the old parent); within-bucket slot management belongs to the sweep
+// merge, which sees the FULL browser sequence.
+function pushLocalState(ctx: Ctx, sn: ServerNode, ln: LocalNode, localId: string, baseServer?: ServerNode) {
   const t = touchAt(ctx.touch, localId) || Math.floor((ln.dateAdded || Date.now()) / 1000)
   const localParentSid = ctx.reverse.get(ln.parentId)
   const parentChanged = localParentSid !== undefined && localParentSid !== sn.parentId
-  const urlChanged = ln.url !== undefined && normBookmarkUrl(ln.url) !== normBookmarkUrl(sn.url)
-  // TITLE is always carried (the original semantics): pushLocalState is
-  // reached only when the touch journal vouches this device's edit, and
-  // the LWW gate upstream guarantees the local side wins — an equal title
-  // write is idempotent and advances the row's LWW clock so the plan
-  // converges; a divergent title is the actual push. URL rides ONLY on a
-  // real difference (the server's URL is authoritative on ties, and an
-  // equal-value write would just churn). The position rides along ONLY on
-  // a parent change (the row moved buckets — its slot is meaningless in
-  // the old parent); within-bucket slot management belongs to the sweep
-  // merge, which sees the FULL browser sequence.
+  const titleChanged = baseServer ? ln.title !== baseServer.title : true
+  const urlChanged = ln.url !== undefined &&
+    (baseServer
+      ? normBookmarkUrl(ln.url) !== normBookmarkUrl(baseServer.url)
+      : normBookmarkUrl(ln.url) !== normBookmarkUrl(sn.url))
+  // a placement-only touch on a parent whose bucket the sweep did NOT
+  // claim (drift == 0) plans an op with no content and no slot — semantically
+  // empty. Emitting it would burn the row's LWW clock for nothing and
+  // make `pushed` lie; skipping lets the content pass absorb the remote
+  // state (the touch is consumed below either way).
+  if (!titleChanged && !urlChanged && !parentChanged) return
   ctx.serverOps.push({
     op: 'update', id: sn.id,
-    title: ln.title,
+    ...(titleChanged ? { title: ln.title } : {}),
     ...(urlChanged ? { url: ln.url } : {}),
     ...(parentChanged ? { parentId: localParentSid, position: ln.index + 1 } : {}),
     updatedAt: t, deviceId: ctx.deviceId,

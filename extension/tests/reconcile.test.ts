@@ -361,6 +361,43 @@ describe('force resync (wiped base) converges without duplicates', () => {
   })
 })
 
+// ---- placement-only touches must not roll back remote content edits ----
+
+describe('same-window drag vs remote rename', () => {
+  it('a journaled drag does NOT push the stale title back (the remote rename survives)', () => {
+    // the recorded boundary (docs/protocol.md 已知边界): a reorder/move
+    // journal inside the same LWW second as a remote rename used to push
+    // the local stale title back — the rename was rolled back once.
+    const baseRow = sn({ id: 'f1', type: 'folder', title: 'Work', updatedAt: 1000, revision: 3 })
+    const base = makeBase([{ server: baseRow, localId: 'cf' }])
+    // server renamed the folder at 1500; the browser still shows 'Work'
+    const serverNow: ServerNode = { ...baseRow, title: 'Work2024', updatedAt: 1500, revision: baseRow.revision + 1 }
+    const local = [
+      ln({ id: 'bar', type: 'folder', title: '书签栏' }),
+      ln({ id: 'cf', type: 'folder', title: 'Work', parentId: 'bar', index: 0 }),
+    ]
+    // a CHILD drag inside the folder journals the child (move) and the
+    // parent may carry a reordered flag — neither edits the folder's title
+    const p = planSync(input({ server: [serverNow], local, base, touch: { cf: { at: 1600, reordered: true } } }))
+    // the push must NOT carry the stale title...
+    const op = p.serverOps.find((o) => o.op === 'update' && o.id === 'f1') as { title?: string } | undefined
+    expect(op?.title).toBeUndefined()
+    // ...and the browser must absorb the remote rename via the content pass
+    expect(p.chromeOps.some((o) => o.kind === 'update' && o.localId === 'cf' && o.title === 'Work2024')).toBe(true)
+  })
+
+  it('a real local edit in the same window still pushes its title (edit ≠ placement)', () => {
+    const baseRow = sn({ id: 'b1', type: 'url', title: 'Base', url: 'https://x', updatedAt: 1000 })
+    const base = makeBase([{ server: baseRow, localId: 'c1' }])
+    const serverNow: ServerNode = { ...baseRow, title: 'Server edit', updatedAt: 1500, revision: baseRow.revision + 1 }
+    const local = [ln({ id: 'c1', type: 'url', title: 'Local edit', url: 'https://x' })]
+    const p = planSync(input({ server: [serverNow], local, base, touch: { c1: { at: 1800, title: 'Local edit' } } }))
+    expect(p.serverOps).toHaveLength(1)
+    expect(p.serverOps[0]).toMatchObject({ op: 'update', title: 'Local edit', updatedAt: 1800 })
+    expect(p.chromeOps).toHaveLength(0)
+  })
+})
+
 // ---- helpers exposed ----
 
 describe('helpers', () => {

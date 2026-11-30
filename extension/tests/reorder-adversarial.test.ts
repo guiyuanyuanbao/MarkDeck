@@ -365,8 +365,8 @@ describe('A12: other-bookmarks holder must never be swept as a bar member', () =
   })
 })
 
-describe('A13: unchanged content but dragged — op carries title equal to the server (idempotent)', () => {
-  it('the LWW clock advances without changing any content field', () => {
+describe('A13: unchanged content but dragged — op carries NO title (placement-only touch)', () => {
+  it('the LWW clock advances via position-only fields; content stays untouched', () => {
     const a = sn({ id: 'a', type: 'url', title: 'A', url: 'https://a', position: 1, updatedAt: 1000 })
     const b = sn({ id: 'b', type: 'url', title: 'B', url: 'https://b', position: 2, updatedAt: 1000 })
     const server = [a, b]
@@ -378,7 +378,7 @@ describe('A13: unchanged content but dragged — op carries title equal to the s
     ]
     const p = planSync(input({ server, local, base, touch: { b: { at: 1800 } } }))
     const bOp = p.serverOps.find((o) => o.op === 'update' && o.id === 'b') as { title?: string; url?: string; position?: number } | undefined
-    expect(bOp?.title).toBe('B') // equal to server: harmless, advances the clock
+    expect(bOp?.title).toBeUndefined() // unchanged vs base: content rides no further ops
     expect(bOp?.url).toBeUndefined() // URL never rides an equal-value write
     expect(bOp?.position).toBe(1)
     // and the plan is not churny: server = browser order after apply
