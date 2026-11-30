@@ -26,6 +26,7 @@ export default [
         clearTimeout: 'readonly',
         setInterval: 'readonly',
         clearInterval: 'readonly',
+        queueMicrotask: 'readonly',
         AbortSignal: 'readonly',
         performance: 'readonly',
         Buffer: 'readonly',
